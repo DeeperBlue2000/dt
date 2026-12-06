@@ -115,6 +115,12 @@ main{max-width:var(--w);margin:0 auto;padding:12px 12px 120px}
 .sug .k{font-size:var(--fs-1);color:var(--faint)}
 .sug .d{font-size:var(--fs-3);margin:2px 0 8px}
 .sug .d small{display:block;color:var(--muted);font-family:'IBM Plex Mono',monospace;font-size:var(--fs-2)}
+.sug .tr{display:flex;align-items:center;gap:8px;min-height:44px;border-top:1px solid var(--line);font-size:var(--fs-3)}
+.sug .tr:first-child{border-top:0}
+.sug .tr .n{flex:1;min-width:0}
+.sug .tr .n small{display:block;color:var(--muted);font-size:var(--fs-2)}
+.sug .tr .n i{font-style:normal;color:var(--muted)}
+.sug .trs{margin:2px 0 8px}
 .opts{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:4px 0 8px}
 .opts::-webkit-scrollbar{display:none}
 .opt{flex:none;border:1px solid var(--line);background:var(--panel);border-radius:var(--r-sm);padding:8px 10px;font-size:var(--fs-2);text-align:left;min-height:44px;max-width:220px}
@@ -218,7 +224,7 @@ svg.ch{display:block;width:100%;height:auto}
 <nav class="tabbar" aria-label="Telas"><div class="in" id="tabbar"></div></nav>
 <div id="layers"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="verFooter" hidden>Dieta · v0.50</div>
+<div id="verFooter" hidden>Dieta · v0.60</div>
 
 <!-- TACO (NEPA-UNICAMP, 4ª ed.) — gerado por scripts/taco.mjs, não editar à mão -->
 <script type="application/json" id="taco">[
@@ -864,6 +870,18 @@ function dtItem(f,por,q){
   const P=por||{id:"g",g:1},qq=+q||0,g=P.id==="g"?qq:qq*P.g,m=dtMac(f.por100,g);
   return {ref:f.id,nome:f.nome,q:dtR2(qq),u:P.id==="g"?"g":P.nome,pu:P.id,g:dtR1(g),kcal:Math.round(m.kcal),p:dtR1(m.p),c:dtR1(m.c),l:dtR1(m.l)};
 }
+// substituições da nutricionista (P4): grupos {nome, itens:[{ref,nome,g}]} de quantidades equivalentes
+// ("100 g de arroz = 130 g de batata"). Para um item de g gramas, cada outro membro do grupo vale membro.g × g / fonte.g.
+function dtTrocas(subs,item){
+  const out=[],seen=new Set([item&&item.ref]);if(!item||!item.ref||!(+item.g>0))return out;
+  Object.values(dtObj(subs)).forEach(s=>{
+    if(!s||s.off||!Array.isArray(s.itens))return;
+    const src=s.itens.find(i=>i&&i.ref===item.ref&&+i.g>0);if(!src)return;
+    s.itens.forEach(m=>{if(!m||!m.ref||seen.has(m.ref)||!(+m.g>0))return;seen.add(m.ref);
+      out.push({ref:m.ref,nome:m.nome,g:Math.round(m.g*item.g/src.g),grupo:s.nome||""});});
+  });
+  return out;
+}
 // plural da medida (só a primeira palavra): unidade → unidades, colher de sopa → colheres de sopa, porção → porções
 function dtPlural(u){
   const s=String(u||""),i=s.indexOf(" "),w=i<0?s:s.slice(0,i),r=i<0?"":s.slice(i);
@@ -955,8 +973,8 @@ function dtUsual(byDay,R,dia,rule){
 // ---------- documento (tabela dieta_data) e mescla ----------
 // Coleções são mapas por id; cada registro tem `em` (ms). Apagar = lápide {id, off:true, em}. Na mescla vence o `em`
 // mais novo por id; lápides com mais de 90 dias somem.
-const DT_COLS=["foods","pratos","cardapio","log","dias","hist"];
-const dtDocNovo=()=>({v:1,_syncTs:0,foods:{},pratos:{},cardapio:{},log:{},dias:{},hist:{},metas:{em:0,modo:"fixa",kcal:null,p:null,c:null,l:null,ritmo:-0.5,checkin:null}});
+const DT_COLS=["foods","pratos","cardapio","subs","log","dias","hist"];
+const dtDocNovo=()=>({v:1,_syncTs:0,foods:{},pratos:{},cardapio:{},subs:{},log:{},dias:{},hist:{},metas:{em:0,modo:"fixa",kcal:null,p:null,c:null,l:null,ritmo:-0.5,checkin:null}});
 function dtDocNorm(d){
   const o=dtObj(d),n=dtDocNovo();n._syncTs=+o._syncTs||0;
   DT_COLS.forEach(c=>{n[c]={...dtObj(o[c])};});
@@ -1085,7 +1103,7 @@ function dtMacrosDe(kcal,p,fracL){const fl=fracL??0.25,l=Math.round(kcal*fl/9);r
 // DIETA — registro de refeições. Grava só na tabela dieta_data; lê a control_data (select).
 // Chaves próprias: dieta_* (localStorage) e caches dieta-* (mesma origem do Control, Tracker e Painel).
 // ============================================================
-const APP_VERSION="0.50";
+const APP_VERSION="0.60";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtN=(v,d=0)=>v==null||!isFinite(v)?"—":Number(v).toLocaleString("pt-BR",{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -1241,8 +1259,11 @@ function vHoje(){
       h+=`<span class="tot">${metaP?"meta "+fmtN(metaP)+" g P":""}</span></div>`;
       const ops=cardapioDe(R);
       if(ops.length){
-        const sel=ops.find(o=>o.id===selOpt[R])||ops[0],tt=dtSum(sel.itens);
+        const sel=ops.find(o=>o.id===selOpt[R])||ops[0],its=optItens(R,sel),tt=dtSum(its),tk=trocaKey(R,sel.id);
+        const comTroca=its.some((it,i)=>(TROCAS[tk]&&TROCAS[tk][i])||dtTrocas(DOC.subs,it).length);
         h+=`<div class="sug"><div class="k">Cardápio · escolha a opção</div><div class="opts">${ops.map(o=>`<button type="button" class="opt" data-act="opt" data-r="${R}" data-id="${esc(o.id)}" aria-pressed="${o.id===sel.id}"><b>${esc(o.nome)}</b><span>${esc(o.itens.map(i=>i.nome.split(",")[0]).join(", "))}</span></button>`).join("")}</div>
+          ${comTroca?`<div class="trs">${its.map((it,i)=>{const tc=TROCAS[tk]&&TROCAS[tk][i],n=tc||dtTrocas(DOC.subs,it).length;
+            return `<div class="tr"><span class="n">${esc(it.nome.split(",")[0])}${tc?" <i>· troca</i>":""}<small>${esc(dtQtdTxt(it))} · ${fmtN(it.kcal)} kcal · ${fmtG(it.p)} g P</small></span>${n?`<button class="lnk" data-act="troca" data-r="${R}" data-id="${esc(sel.id)}" data-i="${i}">Trocar</button>`:""}</div>`;}).join("")}</div>`:""}
           <div class="d"><small>${fmtN(tt.kcal)} kcal · ${fmtG(tt.p)} g P · ${fmtG(tt.c)} g C · ${fmtG(tt.l)} g G</small></div>
           <div class="btns"><button class="b pri" data-act="comiOpt" data-r="${R}" data-id="${esc(sel.id)}">Comi esta</button><button class="b" data-act="add" data-r="${R}">Outra coisa</button></div></div>`;
       }else{
@@ -1265,6 +1286,23 @@ function vHoje(){
   h+=`<button type="button" class="done-day" data-act="completo" aria-pressed="${comp}"><span class="ck">${comp?svg("ok"):""}</span><span>Registrei tudo deste dia<small>Só os dias completos entram na meta adaptativa</small></span></button>`;
   if(dia===hoje()&&!es.length&&dayEntries(ontem).length)h+=`<p style="text-align:center"><button class="lnk" data-act="copiaDia">Copiar o dia de ontem inteiro</button></p>`;
   return h;
+}
+// trocas do dia numa opção do cardápio (P4): só na memória até "Comi esta"; a opção salva não muda
+const TROCAS={};   // "dia|R|opção" → {índice: item trocado}
+const trocaKey=(R,oid)=>dia+"|"+R+"|"+oid;
+function optItens(R,o){const t=TROCAS[trocaKey(R,o.id)]||{};return o.itens.map((it,i)=>t[i]||it);}
+function openTroca(R,oid,i){
+  const o=DOC.cardapio[oid];if(!o||!o.itens[i])return;
+  const k=trocaKey(R,oid),orig=o.itens[i],atual=optItens(R,o)[i];
+  const alts=dtTrocas(DOC.subs,orig).map(a=>{const f=foodById(a.ref);return f?{a,it:dtItem(f,null,a.g)}:null;}).filter(Boolean);
+  const el=openLayer(`<h3>Trocar ${esc(orig.nome.split(",")[0])}</h3><p class="muted" style="font-size:var(--fs-2);margin:2px 0 8px">${esc(dtQtdTxt(orig))} · equivalentes da sua lista de substituições</p>
+    ${atual!==orig?`<button type="button" class="res" data-ti="-1"><span class="tx"><b>${esc(orig.nome)} <span class="muted">· original</span></b><small>${esc(dtQtdTxt(orig))} · ${fmtN(orig.kcal)} kcal · ${fmtG(orig.p)} g P</small></span></button>`:""}
+    ${alts.map(({a,it},j)=>`<button type="button" class="res" data-ti="${j}"${atual.ref===it.ref?' aria-current="true"':""}><span class="tx"><b>${esc(it.nome)}</b><small>${fmtN(it.g)} g · ${fmtN(it.kcal)} kcal · ${fmtG(it.p)} g P${a.grupo?" · "+esc(a.grupo):""}</small></span></button>`).join("")||`<p class="muted">Nenhum equivalente cadastrado.</p>`}
+    <div class="macts"><button class="lnk" id="tEd">Editar a lista de substituições</button></div>`,{sheet:true});
+  el.addEventListener("click",e=>{const b=e.target.closest("[data-ti]");if(!b)return;const j=+b.dataset.ti;
+    const t=TROCAS[k]=TROCAS[k]||{};if(j<0)delete t[i];else t[i]=alts[j].it;
+    if(!Object.keys(t).length)delete TROCAS[k];back(()=>render());});
+  el.querySelector("#tEd").onclick=()=>back(()=>{pratosSeg="subs";goView("pratos");});
 }
 const cardapioDe=R=>live("cardapio").filter(o=>o.R===R&&Array.isArray(o.itens)&&o.itens.length).sort((a,b)=>(a.ord||0)-(b.ord||0)||String(a.nome).localeCompare(b.nome));
 
@@ -1510,13 +1548,16 @@ async function lookupEan(code,R,res,hint){
 // kind "prato": {id, nome, tipo:"refeicao"|"receita", itens, rende:{porcoes, g}} · kind "cardapio": {id, R, nome, itens, ord}
 function openPrato(rec,kind){
   const K=kind||"prato",E=JSON.parse(JSON.stringify(rec||{}));E.itens=E.itens||[];if(K==="prato")E.tipo=E.tipo||"refeicao";E.rende=E.rende||{};
-  const novo=!rec||!rec.id||!DOC[K==="prato"?"pratos":"cardapio"][rec.id];
-  const el=openLayer(`<div class="lh"><button class="ib gh" data-act="back" aria-label="Voltar">${svg("esq")}</button><div style="flex:1"><div class="t">${K==="prato"?(novo?"Novo prato":"Editar prato"):(novo?"Nova opção":"Editar opção")}</div><div class="s">${K==="cardapio"?"Cardápio · "+esc(mealName(E.R)):"Combinação que você repete"}</div></div></div>
+  const col=K==="prato"?"pratos":K==="sub"?"subs":"cardapio";
+  const novo=!rec||!rec.id||!DOC[col][rec.id];
+  const ttl=K==="prato"?(novo?"Novo prato":"Editar prato"):K==="sub"?(novo?"Novo grupo de trocas":"Editar grupo de trocas"):(novo?"Nova opção":"Editar opção");
+  const sub=K==="cardapio"?"Cardápio · "+esc(mealName(E.R)):K==="sub"?"Quantidades equivalentes da nutricionista":"Combinação que você repete";
+  const el=openLayer(`<div class="lh"><button class="ib gh" data-act="back" aria-label="Voltar">${svg("esq")}</button><div style="flex:1"><div class="t">${ttl}</div><div class="s">${sub}</div></div></div>
     <div class="lb">
-      <div class="field"><label for="eNome">${K==="prato"?"Nome":"Nome da opção (ex.: A · Frango)"}</label><input id="eNome" autocomplete="off" value="${esc(E.nome||"")}"></div>
+      <div class="field"><label for="eNome">${K==="prato"?"Nome":K==="sub"?"Nome do grupo (ex.: Carboidratos)":"Nome da opção (ex.: A · Frango)"}</label><input id="eNome" autocomplete="off" value="${esc(E.nome||"")}"></div>
       ${K==="prato"?`<div class="field"><label>Tipo</label><div class="seg" id="eTipo" style="margin:0"><button type="button" data-t="refeicao" aria-pressed="${E.tipo==="refeicao"}">Refeição (itens separados)</button><button type="button" data-t="receita" aria-pressed="${E.tipo==="receita"}">Receita (rende porções)</button></div></div>`:""}
-      <div id="eRende"></div>
-      <div class="sec-h"><h3>Itens</h3><small id="eTot"></small></div>
+      <div id="eRende"></div>${K==="sub"?`<div class="note">Cada item na quantidade que equivale às outras, como na lista da nutricionista: 100 g de arroz = 130 g de batata = 50 g de pão. No Hoje, “Trocar” num item do cardápio mostra os equivalentes já na quantidade certa.</div>`:""}
+      <div class="sec-h"><h3>${K==="sub"?"Equivalentes":"Itens"}</h3><small id="eTot"></small></div>
       <div class="card" style="padding:4px 12px" id="eIts"></div>
       <button class="lnk" id="eAdd">${svg("mais1")}Adicionar item</button>
       <div class="btns" style="margin-top:16px"><button class="b pri" id="eSave">Salvar</button></div>
@@ -1524,7 +1565,7 @@ function openPrato(rec,kind){
     </div>`);
   const draw=()=>{
     const t=dtSum(E.itens),gs=E.itens.reduce((a,i)=>a+(+i.g||0),0);
-    el.querySelector("#eTot").textContent=E.itens.length?fmtN(t.kcal)+" kcal · "+fmtG(t.p)+" g P · "+fmtN(gs)+" g":"";
+    el.querySelector("#eTot").textContent=K==="sub"?(E.itens.length?E.itens.length+" itens":""):E.itens.length?fmtN(t.kcal)+" kcal · "+fmtG(t.p)+" g P · "+fmtN(gs)+" g":"";
     el.querySelector("#eIts").innerHTML=E.itens.length?E.itens.map((i,k)=>`<div class="edit-it"><button type="button" class="ent" data-ei="${k}"><span class="n">${esc(i.nome)}<small>${esc(dtQtdTxt(i))}</small></span><span class="k">${fmtN(i.kcal)} kcal · ${fmtG(i.p)} P</span></button><button class="ib gh" data-ex="${k}" aria-label="Tirar ${esc(i.nome)}">${svg("x")}</button></div>`).join(""):`<p class="muted" style="font-size:var(--fs-3)">Nenhum item ainda.</p>`;
     const rd=el.querySelector("#eRende");
     if(K==="prato"&&E.tipo==="receita"){
@@ -1544,19 +1585,20 @@ function openPrato(rec,kind){
   el.querySelector("#eSave").onclick=()=>{
     E.nome=el.querySelector("#eNome").value.trim();
     if(!E.nome)return toast("Dê um nome");if(!E.itens.length)return toast("Adicione ao menos um item");
+    if(K==="sub"){if(E.itens.length<2)return toast("Um grupo precisa de ao menos dois itens");if(new Set(E.itens.map(i=>i.ref)).size<E.itens.length)return toast("Há um item repetido no grupo");if(E.itens.some(i=>!(+i.g>0)))return toast("Toda quantidade precisa ser maior que zero");}
     if(K==="prato"&&E.tipo==="receita"&&E.itens.some(i=>i.ref&&i.ref.startsWith("p:")))return toast("Uma receita não pode conter outra receita");
-    const col=K==="prato"?"pratos":"cardapio";E.id=E.id||uid();
+    E.id=E.id||uid();
     if(K==="cardapio"&&E.ord==null)E.ord=cardapioDe(E.R).length;
     if(K!=="prato"||E.tipo!=="receita")delete E.rende;
-    put(col,E);save();render();back(()=>toast(K==="prato"?"Prato salvo":"Opção salva no cardápio"));
+    put(col,E);save();render();back(()=>toast(K==="prato"?"Prato salvo":K==="sub"?"Grupo de trocas salvo":"Opção salva no cardápio"));
   };
-  const dl=el.querySelector("#eDel");if(dl)dl.onclick=()=>{const col=K==="prato"?"pratos":"cardapio",copia={...DOC[col][E.id]};drop(col,E.id);save();render();back(()=>toast("Excluído",()=>{put(col,copia);save();render();}));};
+  const dl=el.querySelector("#eDel");if(dl)dl.onclick=()=>{const copia={...DOC[col][E.id]};drop(col,E.id);save();render();back(()=>toast("Excluído",()=>{put(col,copia);save();render();}));};
 }
 
 // ---------------- tela Pratos ----------------
 let pratosSeg="pratos";
 function vPratos(){
-  let h=`<div class="seg" role="group" aria-label="Lista">${[["pratos","Pratos"],["cardapio","Cardápio"],["itens","Itens"]].map(([k,n])=>`<button type="button" data-pseg="${k}" aria-pressed="${k===pratosSeg}">${n}</button>`).join("")}</div>`;
+  let h=`<div class="seg" role="group" aria-label="Lista">${[["pratos","Pratos"],["cardapio","Cardápio"],["subs","Trocas"],["itens","Itens"]].map(([k,n])=>`<button type="button" data-pseg="${k}" aria-pressed="${k===pratosSeg}">${n}</button>`).join("")}</div>`;
   const mb=t=>{const tot=t.p*4+t.c*4+t.l*9||1;return `<div class="mb"><i style="flex:${t.p*4/tot};background:var(--mp)"></i><i style="flex:${t.c*4/tot};background:var(--mc)"></i><i style="flex:${t.l*9/tot};background:var(--ml)"></i></div>`;};
   if(pratosSeg==="pratos"){
     const ps=live("pratos").map(p=>({p,n:usoPrato(p)})).sort((a,b)=>b.n-a.n||a.p.nome.localeCompare(b.p.nome));
@@ -1570,6 +1612,12 @@ function vPratos(){
     plan().forEach(m=>{const ops=cardapioDe(m.R);
       h+=`<div class="sec-h"><h3>${esc(m.nome)}</h3><small>${esc(m.hora)}</small><span class="sp"></span><button class="lnk" data-act="novaOpt" data-r="${m.R}">${svg("mais1")}Opção</button></div>`;
       h+=ops.length?ops.map(o=>{const t=dtSum(o.itens);return `<button type="button" class="dish" data-act="editOpt" data-id="${esc(o.id)}"><span class="ic">${svg("lista")}</span><span class="tx"><b>${esc(o.nome)}</b><small>${esc(o.itens.map(i=>i.nome.split(",")[0]).join(", "))}</small><small class="mono">${fmtN(t.kcal)} kcal · ${fmtG(t.p)} g P</small></span></button>`;}).join(""):`<p class="muted" style="font-size:var(--fs-2);margin:0 4px 8px">Sem opções.</p>`;});
+  }else if(pratosSeg==="subs"){
+    h+=`<p class="muted" style="font-size:var(--fs-3);margin:0 4px 10px">A lista de substituições da nutricionista: grupos de itens em quantidades equivalentes. No Hoje, “Trocar” num item do cardápio usa estes grupos.</p>`;
+    h+=`<button class="b wide" data-act="novaSub" style="margin-bottom:12px">${svg("mais1")}Novo grupo</button>`;
+    const gs=live("subs").filter(g=>Array.isArray(g.itens)).sort((a,b)=>String(a.nome).localeCompare(b.nome));
+    h+=gs.length?gs.map(g=>`<button type="button" class="dish" data-act="editSub" data-id="${esc(g.id)}"><span class="ic">${svg("lista")}</span><span class="tx"><b>${esc(g.nome)}</b><small>${esc(g.itens.map(i=>i.nome.split(",")[0]+" "+fmtN(i.g)+" g").join(" = "))}</small></span></button>`).join("")
+      :`<div class="empty">Nenhum grupo ainda. Monte um por grupo da lista da nutricionista (carboidratos, proteínas, frutas…).</div>`;
   }else{
     const fs=live("foods").filter(f=>f.por100).map(f=>foodById(f.id)).filter(Boolean).sort((a,b)=>a.nome.localeCompare(b.nome));
     const fav=Object.values(DOC.foods).filter(m=>m&&!m.off&&m.fav&&!m.por100).map(m=>foodById(m.id)).filter(Boolean);
@@ -1673,7 +1721,7 @@ function vMais(){
   h+=`</section>`;
   // dados
   const nLog=live("log").length,nDias=byDay().size;
-  h+=`<section class="card"><h2>Dados</h2><div class="cs">${fmtN(nLog)} itens registrados em ${fmtN(nDias)} dias · ${live("pratos").length} pratos · ${live("cardapio").length} opções de cardápio · ${live("foods").filter(f=>f.por100).length} itens próprios</div>
+  h+=`<section class="card"><h2>Dados</h2><div class="cs">${fmtN(nLog)} itens registrados em ${fmtN(nDias)} dias · ${live("pratos").length} pratos · ${live("cardapio").length} opções de cardápio · ${live("subs").length} grupos de trocas · ${live("foods").filter(f=>f.por100).length} itens próprios</div>
     <button class="b" data-act="exportar">Exportar (JSON)</button></section>`;
   h+=`<section class="card"><h2>Sobre os dados dos alimentos</h2><div class="cs" style="margin:0">
     <p><b>TACO</b> — Tabela Brasileira de Composição de Alimentos, NEPA-UNICAMP, 4ª edição (2011). ${fmtN(TACO.length)} alimentos, embutidos no app (funcionam sem internet).</p>
@@ -1731,7 +1779,10 @@ document.addEventListener("click",async e=>{
   if(act==="novoItem"){openItem(null,{then:f=>{if(ADD)openPorcao(f,ADD.picker?{picker:ADD.picker,R:ADD.R}:{R:ADD.R,dia:ADD.dia});}});return;}
   if(act==="editItem"){const f=foodById(id);if(f)openItem(f);return;}
   if(act==="opt"){selOpt[R]=id;render();return;}
-  if(act==="comiOpt"){const o=DOC.cardapio[id];if(o)addEntries(R,o.itens,dia,o.nome);return;}
+  if(act==="comiOpt"){const o=DOC.cardapio[id];if(!o)return;const k=trocaKey(R,id),tr=!!TROCAS[k];addEntries(R,optItens(R,o),dia,o.nome+(tr?" com troca":""));delete TROCAS[k];return;}
+  if(act==="troca"){openTroca(R,id,+a.dataset.i);return;}
+  if(act==="novaSub"){openPrato({nome:"",itens:[]},"sub");return;}
+  if(act==="editSub"){const g=DOC.subs[id];if(g)openPrato(g,"sub");return;}
   if(act==="comiUsual"){const u=dtUsual(byDay(),R,dia);if(u)addEntries(R,u.itens,dia,"O de sempre");return;}
   if(act==="copiaOntem"){const oy=dayEntries(dtAddDays(dia,-1),R).map(dtTpl);if(oy.length)addEntries(R,oy,dia,"Copiado de ontem");return;}
   if(act==="copiaDia"){const oy=dayEntries(dtAddDays(dia,-1));if(!oy.length)return;const porR=new Map();oy.forEach(e=>{if(!porR.has(e.R))porR.set(e.R,[]);porR.get(e.R).push(dtTpl(e));});
