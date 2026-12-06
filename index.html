@@ -230,7 +230,7 @@ svg.ch{display:block;width:100%;height:auto}
 <nav class="tabbar" aria-label="Telas"><div class="in" id="tabbar"></div></nav>
 <div id="layers"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="verFooter" hidden>Dieta · v0.84</div>
+<div id="verFooter" hidden>Dieta · v0.90</div>
 
 <!-- TACO (NEPA-UNICAMP, 4ª ed.) — gerado por scripts/taco.mjs, não editar à mão -->
 <script type="application/json" id="taco">[
@@ -1055,11 +1055,16 @@ function dtUsual(byDay,R,dia,rule){
 // Coleções são mapas por id; cada registro tem `em` (ms). Apagar = lápide {id, off:true, em}. Na mescla vence o `em`
 // mais novo por id; lápides com mais de 90 dias somem.
 const DT_COLS=["foods","pratos","cardapio","subs","log","dias","hist"];
-const dtDocNovo=()=>({v:1,_syncTs:0,foods:{},pratos:{},cardapio:{},subs:{},log:{},dias:{},hist:{},metas:{em:0,modo:"fixa",kcal:null,p:null,c:null,l:null,ritmo:-0.5,checkin:null}});
+const dtDocNovo=()=>({v:1,_syncTs:0,foods:{},pratos:{},cardapio:{},subs:{},log:{},dias:{},hist:{},metas:{em:0,modo:"fixa",kcal:null,p:null,c:null,l:null,ritmo:-0.5,checkin:null},
+  push:{subs:{},cfg:{em:0,ceia:{on:false,hora:"22:30"}},agenda:{em:0,tz:0,itens:[]}}});
 function dtDocNorm(d){
   const o=dtObj(d),n=dtDocNovo();n._syncTs=+o._syncTs||0;
   DT_COLS.forEach(c=>{n[c]={...dtObj(o[c])};});
   const m=dtObj(o.metas);n.metas={...n.metas,...m,em:+m.em||0};
+  // AU9 (v0.90): avisos no celular. subs por aparelho (lápide off), cfg e agenda inteiros pelo em
+  const pu=dtObj(o.push),cf=dtObj(pu.cfg),ag=dtObj(pu.agenda);
+  n.push={subs:{...dtObj(pu.subs)},cfg:{...n.push.cfg,...cf,ceia:{...n.push.cfg.ceia,...dtObj(cf.ceia)},em:+cf.em||0},
+    agenda:{em:+ag.em||0,tz:+ag.tz||0,itens:Array.isArray(ag.itens)?ag.itens:[]}};
   return n;
 }
 function dtDocMerge(a,b,nowMs){
@@ -1071,11 +1076,26 @@ function dtDocMerge(a,b,nowMs){
     });
   });
   o.metas=B.metas.em>A.metas.em?B.metas:A.metas;
+  new Set([...Object.keys(A.push.subs),...Object.keys(B.push.subs)]).forEach(id=>{const x=A.push.subs[id],y=B.push.subs[id];
+    o.push.subs[id]=!x?y:!y?x:((+y.em||0)>(+x.em||0)?y:x);});
+  o.push.cfg=B.push.cfg.em>A.push.cfg.em?B.push.cfg:A.push.cfg;
+  o.push.agenda=B.push.agenda.em>A.push.agenda.em?B.push.agenda:A.push.agenda;
   o._syncTs=Math.max(A._syncTs,B._syncTs);
   return o;
 }
 const dtStable=x=>Array.isArray(x)?"["+x.map(dtStable).join(",")+"]":x&&typeof x==="object"?"{"+Object.keys(x).sort().filter(k=>x[k]!==undefined).map(k=>JSON.stringify(k)+":"+dtStable(x[k])).join(",")+"}":JSON.stringify(x===undefined?null:x);
 function dtDocIgual(a,b){const s=d=>{const o=dtDocNorm(d);delete o._syncTs;return dtStable(o);};return s(a)===s(b);}
+// Agenda do aviso da ceia (AU9): para hoje e os próximos 6 dias, um aviso na hora escolhida se a última refeição
+// do plano (ultimoR) ainda não tem registro naquele dia. Registrar a ceia tira o aviso do dia na gravação seguinte.
+// Texto neutro: aparece na tela bloqueada e no relógio. A Edge Function "avisos" só lê e envia.
+function dtPushAgenda(cfg,ultimoR,diasComUltima,hoje,tz){
+  const c=dtObj(cfg).ceia||{},itens=[];
+  if(!c.on||!/^\d{2}:\d{2}$/.test(c.hora||"")||!ultimoR)return {tz,itens};
+  const tem=new Set(diasComUltima||[]),[hh,mm]=c.hora.split(":").map(Number);
+  for(let n=0;n<7;n++){const dia=dtAddDays(hoje,n);if(tem.has(dia))continue;const [y,mo,d]=dia.split("-").map(Number);
+    itens.push({id:"ceia:"+dia,em:Date.UTC(y,mo-1,d,hh,mm)-tz*60e3,titulo:"Última refeição sem registro",corpo:"Registre o que comeu à noite, inclusive o que saiu do plano.",url:"./",tag:"ceia"});}
+  return {tz,itens};
+}
 const dtDocVazio=d=>{const o=dtDocNorm(d);return DT_COLS.every(c=>!Object.keys(o[c]).length)&&!o.metas.em;};
 // Lê a linha do usuário, mescla com o local e grava se o remoto ficou para trás. Só toca a tabela dieta_data.
 async function dtDocSync(client,userId,local,nowMs,device){
@@ -1184,7 +1204,7 @@ function dtMacrosDe(kcal,p,fracL){const fl=fracL??0.25,l=Math.round(kcal*fl/9);r
 // DIETA — registro de refeições. Grava só na tabela dieta_data; lê a control_data (select).
 // Chaves próprias: dieta_* (localStorage) e caches dieta-* (mesma origem do Control, Tracker e Painel).
 // ============================================================
-const APP_VERSION="0.84";
+const APP_VERSION="0.90";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtN=(v,d=0)=>v==null||!isFinite(v)?"—":Number(v).toLocaleString("pt-BR",{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -1222,10 +1242,52 @@ function toast(msg,acts){
 let DOC=dtDocNorm(lsGet("dieta_doc",null)),DOCV=0;
 let CTL=lsGet("dieta_ctl",null);          // retrato do Control: {ts, settings, bio, glp1}
 let _pushT=null;
-function save(){DOC._syncTs=Date.now();DOCV++;if(!lsSet("dieta_doc",DOC))toast("Memória do aparelho cheia — exporte os dados em Mais");lsSet("dieta_pend",true);clearTimeout(_pushT);_pushT=setTimeout(docSync,1500);}
+function save(){pushAgendaAtual();DOC._syncTs=Date.now();DOCV++;if(!lsSet("dieta_doc",DOC))toast("Memória do aparelho cheia — exporte os dados em Mais");lsSet("dieta_pend",true);clearTimeout(_pushT);_pushT=setTimeout(docSync,1500);}
 function put(col,rec){rec.em=Date.now();DOC[col][rec.id]=rec;return rec;}
 function drop(col,id){if(DOC[col][id])DOC[col][id]={id,off:true,em:Date.now()};}
 const live=col=>Object.values(DOC[col]).filter(r=>r&&!r.off);
+// ---------- avisos no celular (AU9 do roadmap do hub, v0.90) ----------
+// A agenda (dtPushAgenda, no calc) vai em DOC.push.agenda a cada gravação; a Edge Function "avisos" só lê e envia.
+// Inscrição de cada aparelho em DOC.push.subs[aparelho] (desligar = off:true). Fica fora da exportação.
+const AVISOS_FN="https://ggsevlxwqcbybuybeibz.supabase.co/functions/v1/avisos";
+function avisoDisp(){let d=null;try{d=localStorage.getItem("dieta_push_aparelho");}catch(e){}if(!d){d=Date.now().toString(36)+Math.random().toString(36).slice(2,8);try{localStorage.setItem("dieta_push_aparelho",d);}catch(e){}}return d;}
+function pushAgendaAtual(){
+  try{const pl=plan(),R=pl.length?pl[pl.length-1].R:null;
+    const dias=live("log").filter(e=>e.R===R).map(e=>e.dia);
+    const a=dtPushAgenda(DOC.push.cfg,R,dias,dtKey(new Date()),-new Date().getTimezoneOffset());
+    if(dtStable({tz:a.tz,itens:a.itens})!==dtStable({tz:DOC.push.agenda.tz,itens:DOC.push.agenda.itens}))DOC.push.agenda={...a,em:Date.now()};
+  }catch(e){}
+}
+const avisoSuporte=()=>"serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window;
+const b64uBytes=s=>{const t=String(s).replace(/-/g,"+").replace(/_/g,"/");const b=atob(t+"===".slice((t.length+3)%4));return Uint8Array.from(b,c=>c.charCodeAt(0));};
+async function avisoChave(){
+  let k=null;try{k=localStorage.getItem("dieta_push_chave");}catch(e){}if(k)return k;
+  const r=await fetch(AVISOS_FN,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({acao:"chave"})});
+  const j=await r.json();if(!j.publica)throw new Error("Servidor de avisos sem chave");try{localStorage.setItem("dieta_push_chave",j.publica);}catch(e){}return j.publica;
+}
+async function avisoSub(criar){
+  if(!avisoSuporte())throw new Error("Este navegador não recebe avisos");
+  const reg=await navigator.serviceWorker.ready;let sub=await reg.pushManager.getSubscription();
+  if(!sub&&criar){if(await Notification.requestPermission()!=="granted")throw new Error("Notificações bloqueadas: libere nas permissões do site");
+    sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64uBytes(await avisoChave())});}
+  return sub;
+}
+const subDados=sub=>{const j=sub.toJSON();return {endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth};};
+let AVISO_LIGADO=null;   // estado deste aparelho, lido ao abrir Mais
+async function avisoEstado(){let v=false;if(avisoSuporte()){try{const reg=await navigator.serviceWorker.getRegistration();const s=reg&&await reg.pushManager.getSubscription();v=!!s&&Notification.permission==="granted";}catch(e){}}
+  if(v!==AVISO_LIGADO){AVISO_LIGADO=v;if(cur==="mais")render();}}
+function avisoCfg(c){DOC.push.cfg={...DOC.push.cfg,ceia:{...DOC.push.cfg.ceia,...c},em:Date.now()};save();render();}
+async function avisoAcao(act){
+  if(act==="avOn"){try{const s=await avisoSub(true);DOC.push.subs[avisoDisp()]={...subDados(s),em:Date.now()};AVISO_LIGADO=true;save();render();toast("Avisos ligados neste aparelho");}catch(e){toast(e.message||"Não deu para ligar os avisos");}}
+  if(act==="avOff"){try{const s=await avisoSub(false);if(s)await s.unsubscribe();}catch(e){}const d=avisoDisp(),o=DOC.push.subs[d];if(o)DOC.push.subs[d]={...o,off:true,em:Date.now()};AVISO_LIGADO=false;save();render();toast("Avisos desligados neste aparelho");}
+  if(act==="avTest"){
+    const c=sbClient();let tok=null;try{if(c){const {data:{session}}=await c.auth.getSession();tok=session&&session.access_token;}}catch(e){}
+    if(!tok)return toast("Entre na conta (abaixo) para testar");
+    let s=null;try{s=await avisoSub(false);}catch(e){}if(!s)return toast("Ligue os avisos neste aparelho primeiro");
+    try{const r=await fetch(AVISOS_FN,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+tok},body:JSON.stringify({acao:"teste",app:"dieta",sub:subDados(s)})});
+      const x=await r.json().catch(()=>({}));toast(r.ok?"Teste enviado: chega em alguns segundos":"O teste falhou: "+(x.erro||("erro "+r.status)));}catch(e){toast("Sem conexão com o servidor de avisos");}
+  }
+}
 
 // ---------------- alimentos ----------------
 const TACO=dtTacoFoods((()=>{try{return JSON.parse(document.getElementById("taco").textContent);}catch(e){return [];}})());
@@ -1883,6 +1945,15 @@ function vMais(){
     <div class="field"><label for="sbEmail">E-mail</label><input id="sbEmail" type="email" autocomplete="email" inputmode="email"></div><button class="b pri wide" data-act="link">Enviar link de acesso</button>`;
   else h+=`<div class="cs">${esc(USER.email)} · ${syncTxt()}</div><p class="cs">${ctlTxt}</p><div class="btns"><button class="b" data-act="agora">Sincronizar agora</button><button class="b gh" data-act="sair">Sair</button></div>`;
   h+=`</section>`;
+  // avisos no celular (AU9)
+  const ce=DOC.push.cfg.ceia,sup=avisoSuporte();if(AVISO_LIGADO===null)setTimeout(avisoEstado,0);
+  const est=!sup?"Este navegador não recebe avisos (no Android, use o app instalado pelo Chrome).":AVISO_LIGADO?"Ligados neste aparelho.":(window.Notification&&Notification.permission==="denied")?"Bloqueados: libere as notificações do site nas permissões do Chrome.":"Desligados neste aparelho.";
+  h+=`<section class="card"><h2>Avisos no celular</h2><div class="cs">Chegam com o app fechado e aparecem no relógio. Precisa da conta conectada e do app instalado.</div>
+    <p class="cs">${esc(est)}</p>
+    <div class="field" style="display:flex;flex-direction:row;align-items:center;gap:10px;min-height:48px;text-align:left"><input type="checkbox" id="avCeia" ${ce.on?"checked":""} style="width:20px;height:20px">
+      <label for="avCeia" style="margin:0;flex:1"><b>Última refeição sem registro</b><br><span class="cs">Todo dia, se a ${esc((plan().slice(-1)[0]||{}).nome||"última refeição")} ainda não foi registrada</span></label>
+      <input type="time" id="avCeiaH" value="${esc(ce.hora)}" aria-label="Horário do aviso" style="width:auto"></div>
+    <div class="btns">${AVISO_LIGADO?'<button class="b gh" data-act="avOff">Desligar neste aparelho</button><button class="b" data-act="avTest">Enviar teste</button>':`<button class="b pri wide" data-act="avOn"${sup?"":" disabled"}>Ligar neste aparelho</button>`}</div></section>`;
   // leitura do rótulo (chave da API só neste aparelho)
   const ik=iaChave();
   h+=`<section class="card"><h2>Leitura do rótulo</h2><div class="cs">Produto sem cadastro: em Novo item, “Ler da foto do rótulo” preenche os valores para você conferir. A foto vai para a API da Anthropic (${DT_IA.modelo}) com a sua chave, menos de US$ 0,001 por foto.</div>
@@ -1932,7 +2003,9 @@ function render(){
 function goView(v){cur=v;if(v==="hoje")dia=hoje();history.replaceState(history.state,"","#"+v);window.scrollTo(0,0);render();}
 
 // ---------------- eventos ----------------
+document.addEventListener("change",e=>{if(e.target.id==="avCeiaH"&&/^\d{2}:\d{2}$/.test(e.target.value))avisoCfg({hora:e.target.value});});
 document.addEventListener("click",async e=>{
+  if(e.target.id==="avCeia"){avisoCfg({on:e.target.checked});return;}
   const tv=e.target.closest("#tabbar [data-v]");if(tv){goView(tv.dataset.v);return;}
   if(e.target.closest("#tbAdd")){if(cur!=="hoje")goView("hoje");openAdd(curMeal());return;}
   const ps=e.target.closest("[data-pseg]");if(ps){pratosSeg=ps.dataset.pseg;render();return;}
@@ -1950,6 +2023,7 @@ document.addEventListener("click",async e=>{
   if(act==="limpaQ"){const i=$("#addQ");i.value="";ADD.q="";a.hidden=true;renderAddRes();i.focus();return;}
   if(act==="novoItem"){openItem(null,{then:f=>{if(ADD)openPorcao(f,ADD.picker?{picker:ADD.picker,R:ADD.R}:{R:ADD.R,dia:ADD.dia});}});return;}
   if(act==="iaSalvar"){const v=($("#iaKey").value||"").trim();if(!/^sk-ant-/.test(v))return toast("A chave começa com sk-ant-");try{localStorage.setItem("dieta_ia_key",v);}catch(e){}render();toast("Chave guardada neste aparelho");return;}
+  if(act==="avOn"||act==="avOff"||act==="avTest"){avisoAcao(act);return;}
   if(act==="iaApagar"){try{localStorage.removeItem("dieta_ia_key");}catch(e){}render();toast("Chave apagada deste aparelho");return;}
   if(act==="editItem"){const f=foodById(id);if(f)openItem(f);return;}
   if(act==="opt"){selOpt[R]=id;render();return;}
@@ -1978,7 +2052,7 @@ document.addEventListener("click",async e=>{
   if(act==="salvaMetas"){const v=s=>{const x=num($(s).value);return x>0?Math.round(x):null;};const r=$("#mR");
     DOC.metas={...DOC.metas,kcal:v("#mK"),p:v("#mP"),c:v("#mC"),l:v("#mL"),ritmo:r?+r.value:DOC.metas.ritmo,em:Date.now()};
     put("hist",{id:uid(),de:hoje(),kcal:DOC.metas.kcal,p:DOC.metas.p,c:DOC.metas.c,l:DOC.metas.l,origem:"manual"});save();render();toast("Metas salvas");return;}
-  if(act==="exportar"){const b=new Blob([JSON.stringify({app:"Dieta",versao:APP_VERSION,exportado:new Date().toISOString(),dados:DOC},null,1)],{type:"application/json"});
+  if(act==="exportar"){const b=new Blob([JSON.stringify({app:"Dieta",versao:APP_VERSION,exportado:new Date().toISOString(),dados:{...DOC,push:undefined}},null,1)],{type:"application/json"});
     const u=URL.createObjectURL(b),l=document.createElement("a");l.href=u;l.download="dieta_"+hoje()+".json";document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);return;}
   if(act==="link"){const em=($("#sbEmail").value||"").trim();if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em))return toast("Confira o e-mail");const c=sbClient();if(!c)return;a.disabled=true;
     try{const {error}=await c.auth.signInWithOtp({email:em,options:{emailRedirectTo:location.origin+location.pathname}});if(error)throw error;toast("Link enviado — abra o e-mail neste aparelho");}catch(err){toast("Não foi possível enviar o link agora");}a.disabled=false;return;}
