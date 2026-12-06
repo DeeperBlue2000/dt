@@ -70,6 +70,7 @@ main{max-width:var(--w);margin:0 auto;padding:12px 12px 120px}
 .lnk{display:inline-flex;align-items:center;gap:6px;color:var(--act);font-size:var(--fs-3);background:none;border:0;padding:0;min-height:40px}
 .lnk.dn{color:var(--muted)}
 .note{font-size:var(--fs-2);color:var(--muted);background:var(--panel-2);border-radius:var(--r-sm);padding:8px 10px;margin:8px 0}
+.note.at{color:var(--amber)}
 .pill{display:inline-flex;align-items:center;gap:5px;font-size:var(--fs-1);padding:2px 9px;border-radius:var(--r-pill);background:var(--panel-2);color:var(--muted);white-space:nowrap}
 .pill.ok{color:var(--green)}.pill.at{color:var(--amber)}.pill.nt{color:var(--s1)}
 .pill.ok::before,.pill.at::before,.pill.nt::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
@@ -224,7 +225,7 @@ svg.ch{display:block;width:100%;height:auto}
 <nav class="tabbar" aria-label="Telas"><div class="in" id="tabbar"></div></nav>
 <div id="layers"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="verFooter" hidden>Dieta · v0.60</div>
+<div id="verFooter" hidden>Dieta · v0.81</div>
 
 <!-- TACO (NEPA-UNICAMP, 4ª ed.) — gerado por scripts/taco.mjs, não editar à mão -->
 <script type="application/json" id="taco">[
@@ -868,7 +869,35 @@ function dtPorcoes(f){
 // item registrável (o que vai para o registro, um prato ou uma opção de cardápio): macros calculados e congelados
 function dtItem(f,por,q){
   const P=por||{id:"g",g:1},qq=+q||0,g=P.id==="g"?qq:qq*P.g,m=dtMac(f.por100,g);
-  return {ref:f.id,nome:f.nome,q:dtR2(qq),u:P.id==="g"?"g":P.nome,pu:P.id,g:dtR1(g),kcal:Math.round(m.kcal),p:dtR1(m.p),c:dtR1(m.c),l:dtR1(m.l)};
+  const it={ref:f.id,nome:f.nome,q:dtR2(qq),u:P.id==="g"?"g":P.nome,pu:P.id,g:dtR1(g),kcal:Math.round(m.kcal),p:dtR1(m.p),c:dtR1(m.c),l:dtR1(m.l)};
+  const fs=dtFS100(f);if(fs.fib!=null)it.fib=dtR1(fs.fib*g/100);if(fs.sod!=null)it.sod=Math.round(fs.sod*g/100);
+  return it;
+}
+// fibra e sódio (F6·O1) por 100 g: null = sem dado. Na TACO, campo vazio é "traço" ou "não se aplica" (vale 0);
+// em produto lido ou item próprio, vazio é desconhecido.
+function dtFS100(f){
+  const P=(f&&f.por100)||{},taco=!!(f&&f.fonte==="taco"),v=x=>x==null||x===""||!isFinite(+x)?(taco?0:null):+x;
+  return {fib:f?v(P.fib):null,sod:f?v(P.sod):null};
+}
+// soma de fibra (g) e sódio (mg) de itens: o valor congelado no item ou, em registro antigo, o do alimento pelo ref
+// (look(ref) → alimento). sem* = quantos itens ficaram sem o dado (não entram na soma).
+function dtFS(items,look){
+  const o={fib:0,sod:0,n:0,semFib:0,semSod:0};
+  (items||[]).forEach(it=>{if(!it)return;o.n++;
+    const f=(typeof it.fib!=="number"||typeof it.sod!=="number")&&look?look(it.ref):null,b=f?dtFS100(f):{fib:null,sod:null},g=+it.g||0;
+    const fib=typeof it.fib==="number"?it.fib:b.fib!=null?b.fib*g/100:null,sod=typeof it.sod==="number"?it.sod:b.sod!=null?b.sod*g/100:null;
+    if(fib==null)o.semFib++;else o.fib+=fib;if(sod==null)o.semSod++;else o.sod+=sod;});
+  return o;
+}
+// referências do Guia-Base de nutrição (seção 8): fibra 30 a 40 g/dia, sódio abaixo de 2 g/dia. Mostram sinal, não meta.
+const DT_FS_REF={fibMin:30,fibMax:40,sodMax:2000,dias:7,minDias:3};
+// média por dia de fibra e sódio nos dias completos de uma janela (dias = {dia: itens}); dia com item sem o dado conta
+// com o que tem e entra em "parciais"
+function dtFSDias(dias,look){
+  const ks=Object.keys(dias||{}).filter(d=>(dias[d]||[]).length).sort(),por={};let fib=0,sod=0,parc=0;
+  ks.forEach(d=>{const s=dtFS(dias[d],look);por[d]=s;fib+=s.fib;sod+=s.sod;if(s.semFib||s.semSod)parc++;});
+  const n=ks.length;
+  return {n,fib:n?fib/n:null,sod:n?sod/n:null,parciais:parc,por};
 }
 // substituições da nutricionista (P4): grupos {nome, itens:[{ref,nome,g}]} de quantidades equivalentes
 // ("100 g de arroz = 130 g de batata"). Para um item de g gramas, cada outro membro do grupo vale membro.g × g / fonte.g.
@@ -919,12 +948,13 @@ function dtSearch(q,list,lim){
   return out.sort((a,b)=>b[0]-a[0]||String(a[1].nome).localeCompare(String(b[1].nome))).slice(0,lim||40).map(x=>x[1]);
 }
 // prato do tipo receita vira um "alimento": macros por 100 g do pronto e a porção = pronto ÷ rendimento
-function dtPratoFood(p){
+function dtPratoFood(p,look){
   if(!p||p.off||p.tipo!=="receita"||!Array.isArray(p.itens)||!p.itens.length)return null;
   const t=dtSum(p.itens),gs=p.itens.reduce((a,i)=>a+(+i.g||0),0),R=dtObj(p.rende);
   const pronto=+R.g>0?+R.g:gs;if(!(pronto>0))return null;
-  const k=100/pronto,n=+R.porcoes>0?+R.porcoes:1;
-  return {id:"p:"+p.id,fonte:"prato",nome:p.nome,por100:{kcal:t.kcal*k,p:t.p*k,c:t.c*k,l:t.l*k},porcoes:[{id:"porc",nome:"porção",g:dtR1(pronto/n)}],rendePorcoes:n,pronto};
+  const k=100/pronto,n=+R.porcoes>0?+R.porcoes:1,fs=dtFS(p.itens,look);
+  const por100={kcal:t.kcal*k,p:t.p*k,c:t.c*k,l:t.l*k,fib:fs.semFib?null:fs.fib*k,sod:fs.semSod?null:fs.sod*k};
+  return {id:"p:"+p.id,fonte:"prato",nome:p.nome,por100,porcoes:[{id:"porc",nome:"porção",g:dtR1(pronto/n)}],rendePorcoes:n,pronto};
 }
 // Open Food Facts → alimento (null se não houver energia). Produto lido em por 100 g.
 function dtOff(p){
@@ -942,6 +972,52 @@ function dtOff(p){
   return {nome,marca,ean:String(p.code||"").trim(),
     por100:{kcal:Math.round(kcal),p:dtR1(num(n.proteins_100g)),c:dtR1(num(n.carbohydrates_100g)),l:dtR1(num(n.fat_100g)),
       fib:num(n.fiber_100g)==null?null:dtR1(num(n.fiber_100g)),sod:num(n.sodium_100g)==null?null:Math.round(num(n.sodium_100g)*1000)},porcoes};
+}
+
+// ---------- rótulo por foto (F6·O2, parte da foto) ----------
+// A foto da tabela nutricional vai para a API da Anthropic com a chave do usuário (só no aparelho). O modelo só
+// transcreve; quem converte para 100 g e confere é o app. Nada é gravado sem o usuário conferir no formulário.
+const DT_IA={modelo:"claude-haiku-5-5",versao:"2026-10-21",maxTokens:4000,ladoMax:1568,
+  sistema:"Você transcreve a tabela de informação nutricional de uma embalagem de alimento a partir de uma foto. "+
+  "Copie os números como impressos; não estime, não calcule e não complete o que não está legível (use null). "+
+  "Se a tabela tem a coluna \"100 g\" ou \"100 ml\", use essa coluna (coluna \"100g\"); se só há a coluna da porção, use a porção (coluna \"porcao\") e informe os gramas ou mililitros dela. "+
+  "Energia em kcal (se só houver kJ, use null em kcal). Sódio em mg. Carboidratos são os totais. Gorduras são as totais. "+
+  "Nome e marca só se aparecerem na foto. Se a foto não mostra uma tabela nutricional legível, legivel = false."};
+const dtNul=t=>({anyOf:[{type:t},{type:"null"}]});
+const DT_ROTULO_SCHEMA={type:"object",additionalProperties:false,
+  required:["legivel","coluna","porcao_g","porcao_desc","kcal","proteina_g","carboidrato_g","gordura_g","fibra_g","sodio_mg","nome","marca"],
+  properties:{legivel:{type:"boolean"},coluna:{type:"string",enum:["100g","porcao"]},porcao_g:dtNul("number"),porcao_desc:dtNul("string"),
+    kcal:dtNul("number"),proteina_g:dtNul("number"),carboidrato_g:dtNul("number"),gordura_g:dtNul("number"),fibra_g:dtNul("number"),sodio_mg:dtNul("number"),
+    nome:dtNul("string"),marca:dtNul("string")}};
+// corpo do pedido (puro, para testar): imagem + instrução, resposta em JSON pelo esquema, esforço baixo.
+// Claude Haiku 5.5 não tem a reserva do servidor para recusas (fallbacks): a recusa vira mensagem em dtRotuloLe.
+function dtRotuloCorpo(b64,mime){
+  return {model:DT_IA.modelo,max_tokens:DT_IA.maxTokens,system:DT_IA.sistema,
+    output_config:{effort:"low",format:{type:"json_schema",schema:DT_ROTULO_SCHEMA}},
+    messages:[{role:"user",content:[{type:"image",source:{type:"base64",media_type:mime||"image/jpeg",data:b64}},{type:"text",text:"Transcreva a tabela nutricional desta foto."}]}]};
+}
+// resposta da API → {ok, por100, porcao, nome, marca, faltam, aviso} ou {ok:false, erro}
+function dtRotuloLe(j){
+  if(!j||typeof j!=="object")return {ok:false,erro:"Resposta vazia da API"};
+  if(j.stop_reason==="refusal")return {ok:false,erro:"O modelo recusou ler esta foto"};
+  if(j.stop_reason==="max_tokens")return {ok:false,erro:"A resposta veio cortada; tente de novo"};
+  const txt=(Array.isArray(j.content)?j.content:[]).filter(b=>b&&b.type==="text").map(b=>b.text||"").join("").trim();
+  let r;try{r=JSON.parse(txt);}catch(e){return {ok:false,erro:"Não deu para ler a resposta; tente de novo"};}
+  if(!r||r.legivel!==true)return {ok:false,erro:"A foto não mostra uma tabela nutricional legível. Tente mais perto, com luz e sem reflexo."};
+  const n=x=>typeof x==="number"&&isFinite(x)&&x>=0?x:null,pg=n(r.porcao_g);
+  const porc=r.coluna==="porcao";
+  if(porc&&!(pg>0))return {ok:false,erro:"A tabela só tem a porção e os gramas dela não ficaram legíveis"};
+  const k=porc?100/pg:1,cv=(x,d)=>{const v=n(x);return v==null?null:d?dtR1(v*k):Math.round(v*k);};
+  const por100={kcal:cv(r.kcal),p:cv(r.proteina_g,1),c:cv(r.carboidrato_g,1),l:cv(r.gordura_g,1),fib:cv(r.fibra_g,1),sod:cv(r.sodio_mg)};
+  const NOMES={kcal:"calorias",p:"proteína",c:"carboidrato",l:"gordura",fib:"fibra",sod:"sódio"};
+  const faltam=Object.keys(NOMES).filter(x=>por100[x]==null).map(x=>NOMES[x]);
+  if(por100.kcal==null&&por100.p==null&&por100.c==null&&por100.l==null)return {ok:false,erro:"Nenhum valor da tabela ficou legível"};
+  let aviso="";
+  if(por100.kcal!=null&&por100.p!=null&&por100.c!=null&&por100.l!=null){
+    const est=por100.p*4+por100.c*4+por100.l*9;if(Math.abs(est-por100.kcal)>Math.max(25,por100.kcal*0.2))aviso="As calorias não batem com proteína, carboidrato e gordura: confira com o rótulo.";
+  }
+  const s=x=>typeof x==="string"&&x.trim()?x.trim().slice(0,80):"";
+  return {ok:true,por100,porcao:pg>0?{g:dtR1(pg),nome:s(r.porcao_desc)}:null,nome:s(r.nome),marca:s(r.marca),faltam,aviso};
 }
 
 // ---------- registro ----------
@@ -1103,7 +1179,7 @@ function dtMacrosDe(kcal,p,fracL){const fl=fracL??0.25,l=Math.round(kcal*fl/9);r
 // DIETA — registro de refeições. Grava só na tabela dieta_data; lê a control_data (select).
 // Chaves próprias: dieta_* (localStorage) e caches dieta-* (mesma origem do Control, Tracker e Painel).
 // ============================================================
-const APP_VERSION="0.60";
+const APP_VERSION="0.81";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtN=(v,d=0)=>v==null||!isFinite(v)?"—":Number(v).toLocaleString("pt-BR",{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -1119,7 +1195,7 @@ const DIAS_SEM=["dom","seg","ter","qua","qui","sex","sáb"];
 const diaTxt=k=>{const d=new Date(dtNoon(k));return DIAS_SEM[d.getDay()]+", "+k.slice(8,10)+"/"+k.slice(5,7);};
 
 // ---------------- ícones (SVG, sem emoji) ----------------
-const ICO={hoje:'<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',pratos:'<path d="M4 12h16a8 8 0 0 1-16 0Z"/><path d="M9 8c0-2 2-2 2-4M14 8c0-2 2-2 2-4"/>',
+const ICO={cam:'<path d="M4 8h3l2-3h6l2 3h3v11H4Z"/><circle cx="12" cy="13" r="3.5"/>',hoje:'<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',pratos:'<path d="M4 12h16a8 8 0 0 1-16 0Z"/><path d="M9 8c0-2 2-2 2-4M14 8c0-2 2-2 2-4"/>',
   semana:'<path d="M4 19V5M4 19h16M8 15l3-4 3 2 5-6"/>',mais:'<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
   bar:'<path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M7 9v6M10 9v6M13 9v6M16 9v6"/>',
   esq:'<path d="m15 6-6 6 6 6"/>',dir:'<path d="m9 6 6 6-6 6"/>',mais1:'<path d="M12 5v14M5 12h14"/>',menos:'<path d="M5 12h14"/>',
@@ -1151,7 +1227,7 @@ const TACO=dtTacoFoods((()=>{try{return JSON.parse(document.getElementById("taco
 const TMAP=new Map(TACO.map(f=>[f.id,f]));
 function foodById(id){
   if(!id)return null;
-  if(id.startsWith("p:")){const p=DOC.pratos[id.slice(2)];return dtPratoFood(p);}
+  if(id.startsWith("p:")){const p=DOC.pratos[id.slice(2)];return dtPratoFood(p,foodById);}
   const m=DOC.foods[id],mm=m&&!m.off?m:null,b=TMAP.get(id);
   if(b)return mm?{...b,...mm,id,nome:(mm.nome||"").trim()||b.nome,por100:mm.por100||b.por100,fonte:mm.por100?"meu":"taco",base:b}:b;
   return mm&&mm.por100?mm:null;
@@ -1172,7 +1248,7 @@ const allFoods=memo(()=>{
   const U=uso().n,out=[];
   TACO.forEach(b=>{const f=DOC.foods[b.id]&&!DOC.foods[b.id].off?foodById(b.id):b;out.push({...f,usos:U.get(b.id)||0});});
   live("foods").forEach(f=>{if(!TMAP.has(f.id)&&f.por100)out.push({...f,usos:U.get(f.id)||0});});
-  live("pratos").forEach(p=>{const f=dtPratoFood(p);if(f)out.push({...f,usos:U.get(f.id)||0});});
+  live("pratos").forEach(p=>{const f=dtPratoFood(p,foodById);if(f)out.push({...f,usos:U.get(f.id)||0});});
   return out;
 });
 const srcTag=f=>{const k=f.fonte||"taco";return `<span class="src ${k}">${{taco:"TACO",meu:"Meu",off:"Marca",prato:"Prato"}[k]||"Meu"}</span>`;};
@@ -1364,7 +1440,7 @@ function renderAddRes(){
       h=fs.length?fs.map(f=>resRow(f)).join(""):`<div class="empty">Marque a estrela de um item para ele aparecer aqui.</div>`;
     }else if(ADD.seg==="pratos"){
       const ps=live("pratos").sort((a,b)=>usoPrato(b)-usoPrato(a));
-      h=ps.length?ps.map(p=>p.tipo==="receita"?resRow(dtPratoFood(p)||{id:"",nome:p.nome,por100:{}}):ADD.picker?"":pratoRow(p)).join(""):`<div class="empty">Nenhum prato salvo. Crie na aba Pratos ou salve uma refeição como prato.</div>`;
+      h=ps.length?ps.map(p=>p.tipo==="receita"?resRow(dtPratoFood(p,foodById)||{id:"",nome:p.nome,por100:{}}):ADD.picker?"":pratoRow(p)).join(""):`<div class="empty">Nenhum prato salvo. Crie na aba Pratos ou salve uma refeição como prato.</div>`;
     }else{
       const fs=live("foods").filter(f=>f.por100).map(f=>foodById(f.id)).filter(Boolean).sort((a,b)=>a.nome.localeCompare(b.nome));
       h=fs.length?fs.map(f=>resRow(f)).join(""):`<div class="empty">Itens criados por você, corrigidos da TACO ou lidos pelo código aparecem aqui.</div>`;
@@ -1457,6 +1533,7 @@ function openItem(f,opt){
   const porc=(f&&Array.isArray(f.porcoes)?f.porcoes:[]).map(p=>({...p}));
   const el=openLayer(`<div class="lh"><button class="ib gh" data-act="back" aria-label="Voltar">${svg("esq")}</button><div style="flex:1"><div class="t">${f?"Editar item":"Novo item"}</div><div class="s">${isTaco?"Base: TACO — o que você mudar vale só para você":"Da tabela nutricional da embalagem"}</div></div></div>
     <div class="lb">
+      ${isTaco?"":`<button class="b wide" id="iFoto" style="margin-bottom:6px">${svg("cam")}Ler da foto do rótulo</button><input type="file" id="iFotoIn" accept="image/*" capture="environment" hidden><div id="iFotoMsg"></div>`}
       <div class="field"><label for="iNome">Nome</label><input id="iNome" autocomplete="off" value="${esc(f?f.nome:"")}"></div>
       ${isTaco?"":`<div class="row2"><div class="field"><label for="iMarca">Marca (opcional)</label><input id="iMarca" autocomplete="off" value="${esc(f&&f.marca||"")}"></div><div class="field"><label for="iEan">Código de barras</label><input id="iEan" inputmode="numeric" autocomplete="off" value="${esc(f&&f.ean||o.ean||"")}"></div></div>`}
       <div class="field"><label>Os valores abaixo são de</label><div class="seg" id="iBase" style="margin:0"><button type="button" data-b="100" aria-pressed="true">100 g</button><button type="button" data-b="porc" aria-pressed="false">uma porção</button></div></div>
@@ -1476,6 +1553,23 @@ function openItem(f,opt){
   el.querySelector("#iAddP").onclick=()=>{porc.push({id:"u"+uid(),nome:"",g:null});drawP();const ins=el.querySelectorAll("[data-pn]");ins[ins.length-1].focus();};
   el.querySelector("#iBase").addEventListener("click",e=>{const b=e.target.closest("[data-b]");if(!b)return;modo=b.dataset.b;el.querySelectorAll("#iBase button").forEach(x=>x.setAttribute("aria-pressed",x===b));el.querySelector("#iPorcW").hidden=modo!=="porc";});
   const v=id=>num(el.querySelector("#"+id).value);
+  const fb=el.querySelector("#iFoto");
+  if(fb){const fin=el.querySelector("#iFotoIn"),msg=el.querySelector("#iFotoMsg");
+    fb.onclick=()=>{if(!iaChave()){toast("Guarde a chave da API em Mais › Leitura do rótulo",[["Abrir",()=>{LAYERS.length?backTo(0,()=>goView("mais")):goView("mais");}]]);return;}if(!navigator.onLine)return toast("Sem internet para ler a foto");fin.value="";fin.click();};
+    fin.onchange=async()=>{const file=fin.files&&fin.files[0];if(!file)return;
+      fb.disabled=true;msg.innerHTML=`<div class="note">Lendo o rótulo…</div>`;
+      try{const r=await lerRotulo(file);if(!el.isConnected)return;
+        if(!r.ok){msg.innerHTML=`<div class="note at">${esc(r.erro)}</div>`;return;}
+        const set=(id,x)=>{const i=el.querySelector("#"+id);if(i)i.value=x==null?"":inV(x);};
+        if(r.nome&&!el.querySelector("#iNome").value.trim())el.querySelector("#iNome").value=r.nome;
+        const mi=el.querySelector("#iMarca");if(mi&&r.marca&&!mi.value.trim())mi.value=r.marca;
+        modo="100";el.querySelectorAll("#iBase button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.b==="100"));el.querySelector("#iPorcW").hidden=true;
+        set("i_kcal",r.por100.kcal);set("i_p",r.por100.p);set("i_c",r.por100.c);set("i_l",r.por100.l);set("i_fib",r.por100.fib);set("i_sod",r.por100.sod);
+        if(r.porcao&&!porc.some(p=>Math.abs((+p.g||0)-r.porcao.g)<0.5)){porc.unshift({id:"u"+uid(),nome:"porção da embalagem",g:r.porcao.g});drawP();}
+        msg.innerHTML=`<div class="note${r.aviso||r.faltam.length?" at":""}">Valores por 100 g preenchidos pela foto${r.porcao?` (a porção do rótulo, ${inV(r.porcao.g)} g, virou medida)`:""}. ${r.faltam.length?"Não ficou legível: "+esc(r.faltam.join(", "))+". ":""}${esc(r.aviso)} Confira com a embalagem antes de salvar.</div>`;
+      }catch(e){if(el.isConnected)msg.innerHTML=`<div class="note at">${esc(e&&e.message||"Falha ao ler a foto")}</div>`;}
+      finally{fb.disabled=false;}};
+  }
   el.querySelector("#iSave").onclick=()=>{
     const nome=el.querySelector("#iNome").value.trim();if(!nome)return toast("Dê um nome ao item");
     const k=v("i_kcal");if(k==null)return toast("Preencha as kcal");
@@ -1500,6 +1594,30 @@ function openItem(f,opt){
   };
   const rs=el.querySelector("#iReset");if(rs)rs.onclick=()=>{setFoodMeta(f.id,{por100:null,nome:""});save();render();back(()=>{toast("Valores da TACO de volta");if(ADD)renderAddRes();});};
   const dl=el.querySelector("#iDel");if(dl)dl.onclick=()=>{const copia={...DOC.foods[f.id]};drop("foods",f.id);save();render();back(()=>{if(ADD)renderAddRes();toast("Item excluído",()=>{put("foods",copia);save();render();if(ADD)renderAddRes();});});};
+}
+
+// ---------------- rótulo por foto (F6·O2) ----------------
+// A chave fica em localStorage["dieta_ia_key"]: nunca vai para o documento, o Supabase ou o código.
+const iaChave=()=>{try{return localStorage.getItem("dieta_ia_key")||"";}catch(e){return "";}};
+// foto → JPEG com o lado maior em DT_IA.ladoMax (o que a API aproveita), em base64
+async function fotoB64(file){
+  const bmp=await createImageBitmap(file,{imageOrientation:"from-image"}).catch(()=>createImageBitmap(file));
+  const k=Math.min(1,DT_IA.ladoMax/Math.max(bmp.width,bmp.height)),c=document.createElement("canvas");
+  c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);c.getContext("2d").drawImage(bmp,0,0,c.width,c.height);
+  if(bmp.close)bmp.close();
+  return c.toDataURL("image/jpeg",0.85).split(",")[1];
+}
+async function lerRotulo(file){
+  const k=iaChave();if(!k)throw new Error("Sem chave: guarde em Mais › Leitura do rótulo");
+  let b64;try{b64=await fotoB64(file);}catch(e){throw new Error("Não deu para abrir a foto");}
+  let r;
+  try{r=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"content-type":"application/json","x-api-key":k,
+    "anthropic-version":DT_IA.versao,"anthropic-dangerous-direct-browser-access":"true"},body:JSON.stringify(dtRotuloCorpo(b64,"image/jpeg"))});}
+  catch(e){throw new Error("Sem conexão com a API");}
+  let j=null;try{j=await r.json();}catch(e){}
+  if(!r.ok){const m=j&&j.error&&j.error.message||"";
+    throw new Error(r.status===401?"Chave recusada pela API (confira em Mais)":r.status===429?"Limite de uso da API atingido; tente mais tarde":r.status===529||r.status>=500?"API indisponível agora; tente de novo":"Erro "+r.status+(m?": "+m:""));}
+  return dtRotuloLe(j);
 }
 
 // ---------------- código de barras ----------------
@@ -1538,7 +1656,7 @@ async function lookupEan(code,R,res,hint){
       const r=await fetch("https://world.openfoodfacts.org/api/v2/product/"+code+".json?fields="+OFF_F);
       const j=await r.json(),o=j&&j.status===1?dtOff({...j.product,code}):null;
       if(o){const f=saveOff(o);back(()=>{toast("Encontrado: "+f.nome);openPorcao(f,{R,dia});});return;}
-      res.innerHTML=`<div class="note">O código ${esc(code)} não está na base (ou está sem a tabela nutricional). Cadastre uma vez e na próxima leitura ele já aparece.</div><button class="b pri wide" id="scNovo">Cadastrar com a tabela da embalagem</button>`;
+      res.innerHTML=`<div class="note">O código ${esc(code)} não está na base (ou está sem a tabela nutricional). Cadastre uma vez (o cadastro lê a foto do rótulo) e na próxima leitura ele já aparece.</div><button class="b pri wide" id="scNovo">Cadastrar com a tabela da embalagem</button>`;
     }catch(e){res.innerHTML=`<div class="note">Open Food Facts indisponível agora.</div><button class="b wide" id="scNovo">Cadastrar com a tabela da embalagem</button>`;}
   }
   const nb=res.querySelector("#scNovo");if(nb)nb.onclick=()=>back(()=>openItem(null,{ean:code,then:f=>openPorcao(f,{R,dia})}));
@@ -1659,10 +1777,44 @@ function vSemana(){
   // ingestão × meta (28 dias)
   const dias=[];for(let i=27;i>=0;i--)dias.push(dtAddDays(ate,-i));
   h+=`<section class="card"><h2>Ingestão</h2><div class="cs">kcal por dia · 4 semanas</div><div class="lg"><span><i class="blk" style="background:var(--s1)"></i>dia completo</span><span><i class="blk" style="background:#3a4250"></i>incompleto</span>${G.kcal?`<span><i style="background:var(--faint)"></i>meta</span>`:""}${gst.ok?`<span><i style="background:var(--s3)"></i>gasto estimado</span>`:""}</div>${chartIng(dias,ing,G.kcal,gst.ok?gst.gasto:null)}</section>`;
+  h+=cardFS(ate,ing);
   if(pes.length)h+=`<section class="card"><h2>Peso</h2><div class="cs">do Control · 8 semanas · pontos = pesagens, linha = tendência</div>${chartPeso(pes,ate)}</section>`;
   const P=plan(),med=P.map(m=>{const vs=[];for(let i=0;i<7;i++){const es=dayEntries(dtAddDays(ate,-i),m.R);if(es.length)vs.push(dtSum(es).p);}return {m,v:vs.length?dtMean(vs):null,n:vs.length};});
   h+=`<section class="card"><h2>Proteína por refeição</h2><div class="cs">média dos últimos 7 dias em que a refeição teve registro · linha = ${fmtN(G.pulseG)} g</div>${chartProt(med,G.pulseG)}</section>`;
   return h;
+}
+// fibra e sódio (F6·O1): média dos dias completos dos últimos 7 e as barras de 14 dias
+function cardFS(ate,ing){
+  const R=DT_FS_REF,B=byDay(),sem={},d14={};
+  for(let i=0;i<14;i++){const d=dtAddDays(ate,-i),es=B.get(d)||[];if(es.length)d14[d]=es;if(i<R.dias&&ing[d]&&ing[d].completo)sem[d]=es;}
+  const S=dtFSDias(sem,foodById),T=dtFSDias(d14,foodById);
+  let h=`<section class="card"><h2>Fibra e sódio</h2>`;
+  if(!T.n)return h+`<p class="cs">Sem registros nas últimas 2 semanas.</p></section>`;
+  if(S.n>=R.minDias){
+    const fibAt=S.fib<R.fibMin,sodAt=S.sod>R.sodMax;
+    h+=`<div class="cs">média de ${S.n} dia${S.n>1?"s":""} completo${S.n>1?"s":""} dos últimos 7</div>
+      <div class="kv"><span>Fibra <span class="pill${fibAt?" at":""}">${fibAt?"abaixo de "+R.fibMin+" g":R.fibMin+" a "+R.fibMax+" g"}</span></span><b>${fmtN(S.fib)} g</b>
+      <span>Sódio <span class="pill${sodAt?" at":""}">${sodAt?"acima de ":"até "}${fmtN(R.sodMax)} mg</span></span><b>${fmtN(Math.round(S.sod/10)*10)} mg</b></div>`;
+  }else h+=`<div class="cs">A média pede ${R.minDias} dias completos nos últimos 7 (há ${S.n}). As barras mostram o que foi registrado.</div>`;
+  const dias=[];for(let i=13;i>=0;i--)dias.push(dtAddDays(ate,-i));
+  const comp=d=>!!(ing[d]&&ing[d].completo);
+  h+=`<div class="cs" style="margin-top:10px">Fibra g por dia · faixa = ${R.fibMin} a ${R.fibMax} g</div>${chartFS(dias,T.por,comp,"fib",R.fibMin,R.fibMax)}
+    <div class="cs" style="margin-top:6px">Sódio mg por dia · linha = ${fmtN(R.sodMax)} mg</div>${chartFS(dias,T.por,comp,"sod",null,R.sodMax)}`;
+  const semDado=Object.values(T.por).reduce((a,s)=>a+s.semFib+s.semSod,0);
+  h+=`<div class="note">O sódio é o do alimento e do rótulo: o sal posto no preparo em casa não entra, e a TACO traz os cozidos sem sal. ${semDado?`${semDado} dado${semDado>1?"s":""} de fibra ou sódio faltando em produtos sem esse campo (corrija o item para completar). `:""}Referências do Guia-Base de nutrição; tema para a nutricionista, não meta do app.</div></section>`;
+  return h;
+}
+function chartFS(dias,por,comp,k,lo,hi){
+  const W=340,H=110,pl=40,pr=6,pt=8,pb=18,vals=dias.map(d=>por[d]?por[d][k]:0);
+  const top=Math.max(hi*1.25,...vals)*1.05,bw=(W-pl-pr)/dias.length,X=i=>pl+bw*i,Y=v=>pt+(H-pt-pb)*(1-v/top);
+  let s=svgOpen(W,H,k==="fib"?"Fibra por dia, 14 dias":"Sódio por dia, 14 dias");
+  if(lo!=null)s+=`<rect x="${pl}" y="${Y(hi).toFixed(1)}" width="${W-pl-pr}" height="${(Y(lo)-Y(hi)).toFixed(1)}" fill="#2E343D" opacity=".7"/>`;
+  [0,0.5,1].forEach(f=>{const v=top*f,y=Y(v);s+=`<line x1="${pl}" x2="${W-pr}" y1="${y}" y2="${y}" stroke="#2E343D"/>`+yLab(pl-6,y+3,fmtN(k==="sod"?Math.round(v/100)*100:Math.round(v)));});
+  if(lo==null)s+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(hi)}" y2="${Y(hi)}" stroke="#A3ABB6" stroke-dasharray="4 3"/>`;
+  dias.forEach((d,i)=>{const v=vals[i];if(v>0){const c=comp(d),u=k==="fib"?" g":" mg",sd=por[d]&&(k==="fib"?por[d].semFib:por[d].semSod);
+      s+=`<rect x="${(X(i)+bw*.18).toFixed(1)}" y="${Y(v).toFixed(1)}" width="${(bw*.64).toFixed(1)}" height="${(Y(0)-Y(v)).toFixed(1)}" rx="2" fill="${c?"var(--s1)":"#3a4250"}"><title>${diaTxt(d)}: ${fmtN(Math.round(v))}${u}${c?"":" (incompleto)"}${sd?" · "+sd+" item(ns) sem dado":""}</title></rect>`;}
+    if(i%7===0)s+=`<text x="${X(i)+bw/2}" y="${H-4}" text-anchor="middle" fill="#6B7380" font-size="10">${d.slice(8,10)}/${d.slice(5,7)}</text>`;});
+  return s+`</svg>`;
 }
 const svgOpen=(w,h,lab)=>`<svg class="ch" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(lab)}">`;
 const yLab=(x,y,t)=>`<text x="${x}" y="${y}" text-anchor="end" fill="#6B7380" font-size="10" font-family="IBM Plex Mono">${t}</text>`;
@@ -1719,6 +1871,12 @@ function vMais(){
     <div class="field"><label for="sbEmail">E-mail</label><input id="sbEmail" type="email" autocomplete="email" inputmode="email"></div><button class="b pri wide" data-act="link">Enviar link de acesso</button>`;
   else h+=`<div class="cs">${esc(USER.email)} · ${syncTxt()}</div><p class="cs">${ctlTxt}</p><div class="btns"><button class="b" data-act="agora">Sincronizar agora</button><button class="b gh" data-act="sair">Sair</button></div>`;
   h+=`</section>`;
+  // leitura do rótulo (chave da API só neste aparelho)
+  const ik=iaChave();
+  h+=`<section class="card"><h2>Leitura do rótulo</h2><div class="cs">Produto sem cadastro: em Novo item, “Ler da foto do rótulo” preenche os valores para você conferir. A foto vai para a API da Anthropic (${DT_IA.modelo}) com a sua chave, menos de US$ 0,001 por foto.</div>
+    ${ik?`<p class="cs">Chave guardada neste aparelho (termina em <span class="mono">${esc(ik.slice(-4))}</span>).</p><button class="b gh" data-act="iaApagar">Apagar a chave</button>`
+    :`<div class="field"><label for="iaKey">Chave da API (console.anthropic.com)</label><input id="iaKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></div><button class="b pri wide" data-act="iaSalvar">Guardar a chave</button>`}
+    <div class="note">A chave fica só neste navegador: não vai para a nuvem do app nem para os outros apps. Em outro aparelho, guarde de novo.</div></section>`;
   // dados
   const nLog=live("log").length,nDias=byDay().size;
   h+=`<section class="card"><h2>Dados</h2><div class="cs">${fmtN(nLog)} itens registrados em ${fmtN(nDias)} dias · ${live("pratos").length} pratos · ${live("cardapio").length} opções de cardápio · ${live("subs").length} grupos de trocas · ${live("foods").filter(f=>f.por100).length} itens próprios</div>
@@ -1777,6 +1935,8 @@ document.addEventListener("click",async e=>{
   if(act==="pickPrato"){const p=DOC.pratos[id];if(!p)return;if(ADD&&ADD.picker){const pk=ADD.picker;back(()=>p.itens.forEach(it=>pk(it)));return;}const Rr=ADD?ADD.R:curMeal(),dd=ADD?ADD.dia:dia;addEntries(Rr,p.itens,dd,p.nome);return;}
   if(act==="limpaQ"){const i=$("#addQ");i.value="";ADD.q="";a.hidden=true;renderAddRes();i.focus();return;}
   if(act==="novoItem"){openItem(null,{then:f=>{if(ADD)openPorcao(f,ADD.picker?{picker:ADD.picker,R:ADD.R}:{R:ADD.R,dia:ADD.dia});}});return;}
+  if(act==="iaSalvar"){const v=($("#iaKey").value||"").trim();if(!/^sk-ant-/.test(v))return toast("A chave começa com sk-ant-");try{localStorage.setItem("dieta_ia_key",v);}catch(e){}render();toast("Chave guardada neste aparelho");return;}
+  if(act==="iaApagar"){try{localStorage.removeItem("dieta_ia_key");}catch(e){}render();toast("Chave apagada deste aparelho");return;}
   if(act==="editItem"){const f=foodById(id);if(f)openItem(f);return;}
   if(act==="opt"){selOpt[R]=id;render();return;}
   if(act==="comiOpt"){const o=DOC.cardapio[id];if(!o)return;const k=trocaKey(R,id),tr=!!TROCAS[k];addEntries(R,optItens(R,o),dia,o.nome+(tr?" com troca":""));delete TROCAS[k];return;}
