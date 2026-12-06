@@ -230,7 +230,7 @@ svg.ch{display:block;width:100%;height:auto}
 <nav class="tabbar" aria-label="Telas"><div class="in" id="tabbar"></div></nav>
 <div id="layers"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="verFooter" hidden>Dieta · v0.83</div>
+<div id="verFooter" hidden>Dieta · v0.84</div>
 
 <!-- TACO (NEPA-UNICAMP, 4ª ed.) — gerado por scripts/taco.mjs, não editar à mão -->
 <script type="application/json" id="taco">[
@@ -1184,7 +1184,7 @@ function dtMacrosDe(kcal,p,fracL){const fl=fracL??0.25,l=Math.round(kcal*fl/9);r
 // DIETA — registro de refeições. Grava só na tabela dieta_data; lê a control_data (select).
 // Chaves próprias: dieta_* (localStorage) e caches dieta-* (mesma origem do Control, Tracker e Painel).
 // ============================================================
-const APP_VERSION="0.83";
+const APP_VERSION="0.84";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtN=(v,d=0)=>v==null||!isFinite(v)?"—":Number(v).toLocaleString("pt-BR",{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -1997,7 +1997,8 @@ window.addEventListener("hashchange",()=>{const v=location.hash.slice(1);if(VIEW
 // ---------------- Supabase ----------------
 const SB_URL="https://ggsevlxwqcbybuybeibz.supabase.co";
 const SB_KEY="sb_publishable_ZefrNwErFR8r3fs6u6y8Yw_purpot0R";   // chave publicável (a mesma do Control, Tracker e Painel; o RLS protege)
-const SB_LIB="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js";
+// supabase-js com versão exata e integridade (AU3, auditoria de 06/12/2026): trocar os dois juntos, nos quatro apps (o teste do hub confere)
+const SB_LIB="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js",SB_SRI="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ";
 const SB_SESSION_KEY="dieta_sb_session",REFRESH_MS=10*60000;
 let _sb=null,_sbLib="carregando",USER=null,_docBusy=false,_docAgain=false,_syncErr=false,_lido=0,_refT=null;
 function sbClient(){if(!_sb&&window.supabase)_sb=window.supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,storageKey:SB_SESSION_KEY,detectSessionInUrl:true}});return _sb;}
@@ -2036,7 +2037,7 @@ function sbInit(){
 }
 function loadSbLib(){
   if(!/^https?:$/.test(location.protocol)){_sbLib="indisponível";render();return;}
-  const s=document.createElement("script");s.src=SB_LIB;s.async=true;s.onload=sbInit;s.onerror=()=>{_sbLib="indisponível";render();};document.head.appendChild(s);
+  const s=document.createElement("script");s.src=SB_LIB;s.integrity=SB_SRI;s.crossOrigin="anonymous";s.async=true;s.onload=sbInit;s.onerror=()=>{_sbLib="indisponível";render();};document.head.appendChild(s);
 }
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){if(cur==="hoje"&&dia!==hoje()&&dia===dtAddDays(hoje(),-1)&&!LAYERS.length){dia=hoje();render();}if(USER&&Date.now()-_lido>REFRESH_MS)refresh(false);}});
 window.addEventListener("online",()=>{if(USER)refresh(false);});
