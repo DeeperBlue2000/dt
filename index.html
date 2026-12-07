@@ -74,7 +74,7 @@ main{max-width:var(--w);margin:0 auto;padding:12px 12px 120px}
 .note.at{color:var(--amber)}
 .pill{display:inline-flex;align-items:center;gap:5px;font-size:var(--fs-1);padding:2px 9px;border-radius:var(--r-pill);background:var(--panel-2);color:var(--muted);white-space:nowrap}
 .pill.ok{color:var(--green)}.pill.at{color:var(--amber)}.pill.nt{color:var(--s1)}
-.pill.ok::before,.pill.at::before,.pill.nt::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.pill.ok::before,.pill.at::before,.pill.nt::before{content:"";width:6px;height:6px;border-radius:50%}
 .seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-sm);padding:3px;margin-bottom:12px}
 .seg button{flex:1;text-align:center;padding:8px 4px;border-radius:var(--r-in);font-size:var(--fs-2);color:var(--muted);background:none;border:0;min-height:38px}
 .seg button[aria-pressed=true]{background:var(--panel-3);color:var(--txt)}
@@ -103,6 +103,31 @@ main{max-width:var(--w);margin:0 auto;padding:12px 12px 120px}
 .mac .l b{font-family:'IBM Plex Mono',monospace;color:var(--txt);font-weight:500}
 .bar{height:6px;border-radius:var(--r-pill);background:var(--panel-3);margin-top:4px;overflow:hidden}
 .bar i{display:block;height:100%;border-radius:var(--r-pill)}
+.bw{position:relative}
+.bw .tick{position:absolute;top:0;width:2px;height:6px;margin-left:-1px;border-radius:1px;background:var(--txt);opacity:.85;pointer-events:none}
+/* tabela de macros da refeição (v1.11): 1fr + kcal + P C G Fib, alinhada entre cabeçalho, itens e total */
+.mg{display:grid;grid-template-columns:minmax(0,1fr) 46px repeat(4,36px);align-items:baseline;font-size:var(--fs-2);color:var(--txt)}
+.mg>span{font-family:'IBM Plex Mono',monospace;text-align:right;white-space:nowrap}
+.mg>small,.mg>b{font-size:var(--fs-2);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:6px}
+.mg .kc{color:var(--muted)}
+.mg .z{color:var(--faint)}
+.mhd{padding:2px 0 6px}
+.mhd>span{font-family:'IBM Plex Sans',sans-serif;font-size:var(--fs-1);color:var(--muted)}
+/* o traço tem a largura da própria letra (com folga igual dos dois lados), então fica centrado sob ela */
+.mhd i{display:inline-block;font-style:normal;padding:0 3px 3px;border-bottom:2px solid transparent;margin-right:-3px}
+.mhd .hp i{border-color:var(--mp)}.mhd .hc i{border-color:var(--mc)}.mhd .hl i{border-color:var(--ml)}.mhd .hf i{border-color:var(--s3)}
+.mtot{border-top:1px solid var(--line);padding:9px 0 3px}
+.mtot>b{font-weight:500;color:var(--txt)}
+.mtot>span{font-weight:600}
+.mtot .kc{color:var(--txt)}
+.mtot .ok{color:var(--green)}
+.ent.tb{display:block;padding:8px 0}
+.ent.tb .n{display:block;margin-bottom:1px}
+.mhd+.ent{border-top:0}
+.sug .tr.tb{display:block;padding:7px 0}
+.sug .tr.tb .trh{display:flex;align-items:center;gap:8px;min-height:30px}
+.sug .tr.tb .trh .lnk{min-height:44px;margin:-7px 0}
+.sug .trs .mhd+.tr{border-top:0}
 .sumfoot{grid-column:1/-1;display:flex;justify-content:space-between;gap:10px;font-size:var(--fs-2);color:var(--muted);border-top:1px solid var(--line);padding-top:10px}
 .sumfoot b{color:var(--txt);font-family:'IBM Plex Mono',monospace;font-weight:500}
 /* ---------- refeições ---------- */
@@ -253,7 +278,7 @@ svg.ch{display:block;width:100%;height:auto}
 <nav class="tabbar" aria-label="Telas"><div class="in" id="tabbar"></div></nav>
 <div id="layers"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="verFooter" hidden>Dieta · v1.02</div>
+<div id="verFooter" hidden>Dieta · v1.13</div>
 
 <!-- TACO (NEPA-UNICAMP, 4ª ed.) — gerado por scripts/taco.mjs, não editar à mão -->
 <script type="application/json" id="taco">[
@@ -1239,6 +1264,22 @@ function dtMealAt(plan,hhmm){
   plan.forEach(p=>{const h=min(p.hora);if(h!=null&&t!=null&&h<=t+45)pick=p;});
   return pick;
 }
+// ritmo do dia (v1.10): fração de cada macro que já deveria ter sido comida às hh:mm, pelas refeições do plano cujo
+// horário já passou. Peso de cada refeição = o macro da opção do cardápio dela (itens por R) quando TODAS as
+// refeições têm opção com aquele macro; senão, peso igual. Refeição sem horário não conta. null = sem horário no plano.
+const DT_RITMO_K=["p","c","l","fib"];
+function dtRitmo(plan,itensPorR,hhmm){
+  const min=s=>{const m=/^(\d{1,2}):(\d{2})/.exec(s||"");return m?+m[1]*60+ +m[2]:null;};
+  const t=min(hhmm),ms=(plan||[]).filter(m=>m&&min(m.hora)!=null);if(!ms.length||t==null)return null;
+  const tot=ms.map(m=>{const its=itensPorR&&itensPorR[m.R];if(!its||!its.length)return null;
+    const s=dtSum(its),f=its.reduce((a,i)=>a+(+i.fib||0),0);return {p:s.p,c:s.c,l:s.l,fib:f};});
+  const out={n:0};
+  ms.forEach(m=>{if(min(m.hora)<=t)out.n++;});
+  DT_RITMO_K.forEach(k=>{
+    const pesado=tot.every(x=>x&&x[k]>0),w=ms.map((m,i)=>pesado?tot[i][k]:1),W=w.reduce((a,b)=>a+b,0);
+    out[k]=W?ms.reduce((a,m,i)=>a+(min(m.hora)<=t?w[i]:0),0)/W:0;});
+  return out;
+}
 // pesagens do Control: uma por dia (a última), em ordem
 function dtPesos(bio){
   const m=new Map();(bio||[]).forEach(b=>{if(b&&b.weight>0&&b.date)m.set(String(b.date).slice(0,10),+b.weight);});
@@ -1305,7 +1346,7 @@ function dtMacrosDe(kcal,p,fracL){const fl=fracL??0.25,l=Math.round(kcal*fl/9);r
 // DIETA — registro de refeições. Grava só na tabela dieta_data; lê a control_data (select).
 // Chaves próprias: dieta_* (localStorage) e caches dieta-* (mesma origem do Control, Tracker e Painel).
 // ============================================================
-const APP_VERSION="1.02";
+const APP_VERSION="1.13";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtN=(v,d=0)=>v==null||!isFinite(v)?"—":Number(v).toLocaleString("pt-BR",{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -1484,23 +1525,43 @@ function removeEntry(id){
 let selOpt={};
 function ringSvg(frac){const C=326.7,f=Math.max(0,Math.min(1,frac));
   return `<svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52" fill="none" stroke="#232830" stroke-width="11"/><circle cx="60" cy="60" r="52" fill="none" stroke="var(--act)" stroke-width="11" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${(C*(1-f)).toFixed(1)}"/></svg>`;}
-function macRow(nome,v,meta,cor){
-  const w=meta?Math.min(100,v/meta*100):0;
-  return `<div><div class="l"><span>${nome}</span><span><b>${fmtG(v)}</b>${meta?" / "+fmtN(meta)+" g":" g"}</span></div><div class="bar"><i style="width:${w}%;background:${cor}"></i></div></div>`;
+// rit = fração do dia que já deveria ter sido comida (dtRitmo): traço sobre a barra; metaTxt troca o "/ meta g"
+function macRow(nome,v,meta,cor,rit,metaTxt){
+  const w=meta?Math.min(100,v/meta*100):0,tk=meta&&rit!=null&&rit>0?Math.min(100,rit*100):null;
+  const tt=tk!=null?` title="Até agora o plano previa ${fmtG(rit*meta)} g"`:"";
+  return `<div${tt}><div class="l"><span>${nome}</span><span><b>${fmtG(v)}</b>${metaTxt!=null?metaTxt:meta?" / "+fmtN(meta)+" g":" g"}</span></div><div class="bw"><div class="bar"><i style="width:${w}%;background:${cor}"></i></div>${tk!=null?`<span class="tick" style="left:${tk.toFixed(1)}%"></span>`:""}</div></div>`;
 }
+// ritmo de hoje pelas refeições do plano e a primeira opção do cardápio de cada uma (null fora de hoje)
+function ritmoHoje(P){
+  if(dia!==hoje())return null;const t=tipoDe(dia),its={};
+  P.forEach(m=>{const o=cardapioDe(m.R,t)[0];if(o)its[m.R]=o.itens;});
+  return dtRitmo(P,its,agoraHM());
+}
+// tabela de macros da refeição (v1.11): colunas fixas kcal · P · C · G · Fib, alinhadas entre os itens e o total.
+// O cabeçalho leva a cor de cada macro (a mesma das barras do resumo); os números ficam neutros, zero apagado,
+// "—" = sem dado de fibra. parcial = algum item sem fibra: o total vira piso ("≥").
+const fibDe=it=>{const s=dtFS([it],foodById);return s.semFib?null:s.fib;};
+const macCel=(v,pre)=>v==null?`<span class="z" aria-label="sem dado">—</span>`:`<span${+v===0?' class="z"':""}>${pre||""}${fmtG(v)}</span>`;
+function macCells(t,fib,o){const q=o||{};
+  return `<span class="kc">${fmtN(t.kcal)}</span>${q.ok?`<span class="ok">${fmtG(t.p)}</span>`:macCel(t.p)}${macCel(t.c)}${macCel(t.l)}${macCel(fib,q.parcial?"≥":"")}`;}
+const macHead=()=>`<div class="mg mhd" aria-hidden="true"><span></span><span><i>kcal</i></span><span class="hp"><i>P</i></span><span class="hc"><i>C</i></span><span class="hl"><i>G</i></span><span class="hf"><i>Fib</i></span></div>`;
+function macTotal(t,its,ok){const fs=dtFS(its,foodById);
+  return `<div class="mg mtot"><b>Total</b>${macCells(t,fs.n>fs.semFib?fs.fib:null,{parcial:fs.semFib>0,ok})}</div>`;}
 // nome em dois tons: o alimento em destaque e a descrição da TACO ("peito, sem pele, grelhado") mais apagada
 const nomeLimpo=n=>String(n||"").replace(/\/\s*\d+\s*minutos?/gi,"").replace(/\s+/g," ").trim();
 function nomeHtml(n){const t=nomeLimpo(n),i=t.indexOf(",");return i<0?esc(t):`${esc(t.slice(0,i))}<span class="nq">${esc(t.slice(i))}</span>`;}
 function itemsList(es,act){
-  return es.map(e=>`<button type="button" class="ent" data-act="${act}" data-id="${esc(e.id)}"><span class="n">${nomeHtml(e.nome)}<small>${esc(dtQtdTxt(e))}</small></span><span class="k">${fmtN(e.kcal)} kcal · ${fmtG(e.p)} P</span></button>`).join("");
+  return es.map(e=>`<button type="button" class="ent tb" data-act="${act}" data-id="${esc(e.id)}"><span class="n">${nomeHtml(e.nome)}</span><span class="mg"><small>${esc(dtQtdTxt(e))}</small>${macCells(e,fibDe(e))}</span></button>`).join("");
 }
 function vHoje(){
   const P=plan(),G=goals(dia),es=dayEntries(dia),T=dtSum(es);
   const Rs=P.map(m=>m.R);es.forEach(e=>{if(!Rs.includes(e.R))Rs.push(e.R);});
   const pulsos=Rs.filter(R=>dtSum(dayEntries(dia,R)).p>=G.pulseG).length;
+  const RT=ritmoHoje(P),FS=dtFS(es,foodById),FR=DT_FS_REF;
+  const fibTxt=` / ${fmtN(FR.fibMin)}–${fmtN(FR.fibMax)} g${FS.semFib?` <span class="nq">· ${FS.semFib} sem dado</span>`:""}`;
   let h=`<section class="card sum" aria-label="Resumo do dia">
     <div class="ring">${ringSvg(G.kcal?T.kcal/G.kcal:0)}<div class="in">${G.kcal?`<small>${T.kcal>G.kcal?"acima":"faltam"}</small><b>${fmtN(Math.abs(G.kcal-T.kcal))}</b><small>kcal</small>`:`<small>comido</small><b>${fmtN(T.kcal)}</b><small>kcal</small>`}</div></div>
-    <div class="mac">${macRow("Proteína",T.p,G.p,"var(--mp)")}${macRow("Carboidrato",T.c,G.c,"var(--mc)")}${macRow("Gordura",T.l,G.l,"var(--ml)")}</div>
+    <div class="mac">${macRow("Proteína",T.p,G.p,"var(--mp)",RT&&RT.p)}${macRow("Carboidrato",T.c,G.c,"var(--mc)",RT&&RT.c)}${macRow("Gordura",T.l,G.l,"var(--ml)",RT&&RT.l)}${macRow("Fibra",FS.fib,FR.fibMin,"var(--s3)",RT&&RT.fib,fibTxt)}</div>
     <div class="sumfoot"><span>${G.kcal?`Comido <b>${fmtN(T.kcal)}</b> de <b>${fmtN(G.kcal)}</b>`:dia<hoje()?`<span class="muted">Sem meta de calorias neste dia</span>`:`<button class="lnk" data-act="goMetas">Definir meta de calorias</button>`}</span><span>Refeições ≥ ${fmtN(G.pulseG)} g P <b>${pulsos}</b>/${P.length}</span></div>
   </section>`;
   const ontem=dtAddDays(dia,-1);
@@ -1510,7 +1571,7 @@ function vHoje(){
     const m=P.find(x=>x.R===R)||{R,nome:"Refeição "+R.slice(1),hora:"",prot:null},me=dayEntries(dia,R),t=dtSum(me);
     const metaP=m.prot;
     h+=`<section class="card meal" aria-label="${esc(m.nome)}"><div class="mh"><span class="nm">${esc(m.nome)}</span><span class="hr">${esc(m.hora)}</span><span class="sp"></span>`;
-    if(me.length)h+=`<span class="tot${t.p>=G.pulseG?" ok":""}">${fmtN(t.kcal)} kcal · <span class="pk">${fmtG(t.p)} g P</span></span></div><div class="items">${itemsList(me,"ent")}</div>
+    if(me.length)h+=`<span class="tot${t.p>=G.pulseG?" ok":""}">${fmtN(t.kcal)} kcal · <span class="pk">${fmtG(t.p)} g P</span></span></div><div class="items">${macHead()}${itemsList(me,"ent")}${macTotal(t,me,t.p>=G.pulseG)}</div>
       <div class="macts"><button class="lnk" data-act="add" data-r="${R}">${svg("mais1")}Adicionar</button>${me.length>1?`<button class="lnk dn" data-act="salvaPrato" data-r="${R}">Salvar como prato</button>`:""}</div>`;
     else{
       h+=`<span class="tot">${metaP?"meta "+fmtN(metaP)+" g P":""}</span></div>`;
@@ -1518,9 +1579,8 @@ function vHoje(){
       if(ops.length){
         const sel=ops.find(o=>o.id===selOpt[R])||ops[0],its=optItens(R,sel),tt=dtSum(its),tk=trocaKey(R,sel.id);
         h+=`<div class="sug"><div class="k">Cardápio · escolha a opção</div><div class="opts">${ops.map(o=>`<button type="button" class="opt" data-act="opt" data-r="${R}" data-id="${esc(o.id)}" aria-pressed="${o.id===sel.id}"><b>${esc(o.nome)}</b><span>${esc(o.itens.map(i=>i.nome.split(",")[0]).join(", "))}</span></button>`).join("")}</div>
-          <div class="trs">${its.map((it,i)=>{const tc=TROCAS[tk]&&TROCAS[tk][i],n=tc||dtTrocas(DOC.subs,it).length;
-            return `<div class="tr"><span class="n">${nomeHtml(it.nome)}${tc?" <i>· troca</i>":""}<small>${esc(dtQtdTxt(it))} · ${fmtN(it.kcal)} kcal · ${fmtG(it.p)} g P</small></span>${n?`<button class="lnk" data-act="troca" data-r="${R}" data-id="${esc(sel.id)}" data-i="${i}">Trocar</button>`:""}</div>`;}).join("")}</div>
-          <div class="d"><small>${fmtN(tt.kcal)} kcal · ${fmtG(tt.p)} g P · ${fmtG(tt.c)} g C · ${fmtG(tt.l)} g G</small></div>
+          <div class="trs">${macHead()}${its.map((it,i)=>{const tc=TROCAS[tk]&&TROCAS[tk][i],n=tc||dtTrocas(DOC.subs,it).length;
+            return `<div class="tr tb"><div class="trh"><span class="n">${nomeHtml(it.nome)}${tc?" <i>· troca</i>":""}</span>${n?`<button class="lnk" data-act="troca" data-r="${R}" data-id="${esc(sel.id)}" data-i="${i}">Trocar</button>`:""}</div><div class="mg"><small>${esc(dtQtdTxt(it))}</small>${macCells(it,fibDe(it))}</div></div>`;}).join("")}${macTotal(tt,its)}</div>
           <div class="btns"><button class="${bp}" data-act="comiOpt" data-r="${R}" data-id="${esc(sel.id)}">Comi esta</button><button class="b" data-act="add" data-r="${R}">Outra coisa</button></div></div>`;
       }else{
         const u=dtUsual(byDay(),R,dia);
