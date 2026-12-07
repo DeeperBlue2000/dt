@@ -253,7 +253,7 @@ svg.ch{display:block;width:100%;height:auto}
 <nav class="tabbar" aria-label="Telas"><div class="in" id="tabbar"></div></nav>
 <div id="layers"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="verFooter" hidden>Dieta · v1.01</div>
+<div id="verFooter" hidden>Dieta · v1.02</div>
 
 <!-- TACO (NEPA-UNICAMP, 4ª ed.) — gerado por scripts/taco.mjs, não editar à mão -->
 <script type="application/json" id="taco">[
@@ -1285,6 +1285,17 @@ function dtGasto(pesos,ing,ate,mud,rule){
 // meta proposta: gasto + ritmo desejado (%/semana do peso) em kcal/dia, em múltiplos de 10
 const dtProposta=(gasto,kg,ritmoPct,kcalKg)=>Math.round((gasto+(+ritmoPct||0)/100*kg*(kcalKg||DT_ADAPT.kcalKg)/7)/10)*10;
 // carboidrato e gordura pelo resto: gordura = fração das kcal, carboidrato = o que sobra depois da proteína
+// metas vigentes num dia (v1.02): o histórico (hist: {de, kcal, p?, c?, l?}) em ordem de data e, no mesmo dia, de gravação.
+// Cada campo vale do registro que o traz até o próximo que o traz (registro só com kcal mantém os macros anteriores;
+// campo null = sem meta). Dia antes do primeiro registro: sem meta. Sem histórico nenhum: as metas atuais.
+function dtMetasEm(hist,metas,dia){
+  const h=Object.values(dtObj(hist)).filter(x=>x&&!x.off&&/^\d{4}-\d{2}-\d{2}$/.test(String(x.de||""))).sort((a,b)=>a.de<b.de?-1:a.de>b.de?1:(+a.em||0)-(+b.em||0));
+  const M=dtObj(metas),pos=v=>+v>0?+v:null;
+  if(!h.length)return {kcal:pos(M.kcal),p:pos(M.p),c:pos(M.c),l:pos(M.l),desde:null};
+  const o={kcal:null,p:null,c:null,l:null,desde:null};
+  for(const x of h){if(x.de>dia)break;o.desde=x.de;["kcal","p","c","l"].forEach(k=>{if(k in x)o[k]=pos(x[k]);});}
+  return o;
+}
 function dtMacrosDe(kcal,p,fracL){const fl=fracL??0.25,l=Math.round(kcal*fl/9);return {l,c:Math.max(0,Math.round((kcal-(+p||0)*4-l*9)/4))};}
 </script>
 
@@ -1294,7 +1305,7 @@ function dtMacrosDe(kcal,p,fracL){const fl=fracL??0.25,l=Math.round(kcal*fl/9);r
 // DIETA — registro de refeições. Grava só na tabela dieta_data; lê a control_data (select).
 // Chaves próprias: dieta_* (localStorage) e caches dieta-* (mesma origem do Control, Tracker e Painel).
 // ============================================================
-const APP_VERSION="1.01";
+const APP_VERSION="1.02";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtN=(v,d=0)=>v==null||!isFinite(v)?"—":Number(v).toLocaleString("pt-BR",{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -1424,7 +1435,9 @@ const planT=t=>dtPlano(DOC.plano,t,CTL&&CTL.settings).map(m=>({...m,prot:dtPlano
 const plan=d=>planT(tipoDe(d));
 const planoTem2=()=>!!dtPlanoNorm(DOC.plano).plantao;   // plantão com lista própria
 const protCtl=()=>dtProtGoal(CTL&&CTL.settings,CTL&&CTL.bio);
-function goals(){const M=DOC.metas,pc=protCtl();return {kcal:+M.kcal>0?+M.kcal:null,p:+M.p>0?+M.p:pc.g,c:+M.c>0?+M.c:null,l:+M.l>0?+M.l:null,pulseG:pc.pulseG,pDoCtl:!(+M.p>0)&&pc.g!=null};}
+// v1.02: dia passado usa a meta que valia nele (dtMetasEm, pelo histórico); hoje e adiante, as metas atuais
+function goals(d){const pc=protCtl(),M=d&&d<hoje()?dtMetasEm(DOC.hist,DOC.metas,d):DOC.metas,v=x=>+x>0?+x:null;
+  return {kcal:v(M.kcal),p:v(M.p)??pc.g,c:v(M.c),l:v(M.l),pulseG:pc.pulseG,pDoCtl:!v(M.p)&&pc.g!=null};}
 const mealName=R=>{const m=plan().find(x=>x.R===R);return m?m.nome:"Refeição "+String(R).slice(1);};
 const dayEntries=(d,R)=>(byDay().get(d)||[]).filter(e=>R==null||e.R===R);
 let dia=hoje();
@@ -1482,13 +1495,13 @@ function itemsList(es,act){
   return es.map(e=>`<button type="button" class="ent" data-act="${act}" data-id="${esc(e.id)}"><span class="n">${nomeHtml(e.nome)}<small>${esc(dtQtdTxt(e))}</small></span><span class="k">${fmtN(e.kcal)} kcal · ${fmtG(e.p)} P</span></button>`).join("");
 }
 function vHoje(){
-  const P=plan(),G=goals(),es=dayEntries(dia),T=dtSum(es);
+  const P=plan(),G=goals(dia),es=dayEntries(dia),T=dtSum(es);
   const Rs=P.map(m=>m.R);es.forEach(e=>{if(!Rs.includes(e.R))Rs.push(e.R);});
   const pulsos=Rs.filter(R=>dtSum(dayEntries(dia,R)).p>=G.pulseG).length;
   let h=`<section class="card sum" aria-label="Resumo do dia">
     <div class="ring">${ringSvg(G.kcal?T.kcal/G.kcal:0)}<div class="in">${G.kcal?`<small>${T.kcal>G.kcal?"acima":"faltam"}</small><b>${fmtN(Math.abs(G.kcal-T.kcal))}</b><small>kcal</small>`:`<small>comido</small><b>${fmtN(T.kcal)}</b><small>kcal</small>`}</div></div>
     <div class="mac">${macRow("Proteína",T.p,G.p,"var(--mp)")}${macRow("Carboidrato",T.c,G.c,"var(--mc)")}${macRow("Gordura",T.l,G.l,"var(--ml)")}</div>
-    <div class="sumfoot"><span>${G.kcal?`Comido <b>${fmtN(T.kcal)}</b> de <b>${fmtN(G.kcal)}</b>`:`<button class="lnk" data-act="goMetas">Definir meta de calorias</button>`}</span><span>Refeições ≥ ${fmtN(G.pulseG)} g P <b>${pulsos}</b>/${P.length}</span></div>
+    <div class="sumfoot"><span>${G.kcal?`Comido <b>${fmtN(T.kcal)}</b> de <b>${fmtN(G.kcal)}</b>`:dia<hoje()?`<span class="muted">Sem meta de calorias neste dia</span>`:`<button class="lnk" data-act="goMetas">Definir meta de calorias</button>`}</span><span>Refeições ≥ ${fmtN(G.pulseG)} g P <b>${pulsos}</b>/${P.length}</span></div>
   </section>`;
   const ontem=dtAddDays(dia,-1);
   // só a próxima refeição sem registro leva o botão azul; as outras ficam discretas
@@ -2236,7 +2249,8 @@ document.addEventListener("click",async e=>{
   if(act==="goMetas"){goView("mais");setTimeout(()=>{const m=$("#mK");if(m)m.focus();},60);return;}
   if(act==="aceitar"){const k=+a.dataset.k,G=goals(),p=G.p||0,ml=dtMacrosDe(k,p);
     const ant={...DOC.metas};DOC.metas={...DOC.metas,kcal:k,c:DOC.metas.c?ml.c:DOC.metas.c,l:DOC.metas.l?ml.l:DOC.metas.l,checkin:dtIsoWeek(hoje()),em:Date.now()};
-    put("hist",{id:uid(),de:hoje(),kcal:k,origem:"proposta",ant:ant.kcal});save();render();toast("Meta de "+fmtN(k)+" kcal a partir de hoje",()=>{DOC.metas={...ant,em:Date.now()};save();render();});return;}
+    // v1.02: o histórico guarda também os macros (os dias seguintes leem a meta por ele); desfazer tira o registro
+    const hid=uid();put("hist",{id:hid,de:hoje(),kcal:k,p:DOC.metas.p,c:DOC.metas.c,l:DOC.metas.l,origem:"proposta",ant:ant.kcal});save();render();toast("Meta de "+fmtN(k)+" kcal a partir de hoje",()=>{DOC.metas={...ant,em:Date.now()};drop("hist",hid);save();render();});return;}
   if(act==="manter"){DOC.metas={...DOC.metas,checkin:dtIsoWeek(hoje()),em:Date.now()};put("hist",{id:uid(),de:hoje(),kcal:DOC.metas.kcal,origem:"mantida"});save();render();toast("Meta mantida nesta semana");return;}
   if(act==="distribuir"){const k=num($("#mK").value),p=num($("#mP").value)||protCtl().g;if(!(k>0)||!(p>0))return toast("Preencha calorias e proteína (ou entre no Control)");const ml=dtMacrosDe(k,p);$("#mC").value=ml.c;$("#mL").value=ml.l;toast("Gordura 25% das calorias; carboidrato com o resto");return;}
   if(act==="salvaMetas"){const v=s=>{const x=num($(s).value);return x>0?Math.round(x):null;};const r=$("#mR");
