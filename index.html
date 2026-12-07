@@ -82,6 +82,10 @@ main{max-width:var(--w);margin:0 auto;padding:12px 12px 120px}
 .field label{font-size:var(--fs-2);color:var(--muted)}
 .field input,.field select{background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r-sm);padding:10px 12px;min-height:46px;font-size:var(--fs-4);width:100%}
 .field input:focus,.field select:focus{border-color:var(--act);outline:none}
+.cf-g,.pl-it input{background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r-sm);padding:8px 10px;min-height:44px;font-size:var(--fs-4);color:var(--txt)}
+.cf-g:focus,.pl-it input:focus{border-color:var(--act);outline:none}
+.cf-g:disabled{opacity:.4}
+.pl-it input[type=time]{color-scheme:dark}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .row4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .src{font-size:var(--fs-1);padding:1px 7px;border-radius:var(--r-xs);background:var(--panel-3);color:var(--muted);flex:none;white-space:nowrap}
@@ -172,6 +176,25 @@ main{max-width:var(--w);margin:0 auto;padding:12px 12px 120px}
 .m4 small{font-size:var(--fs-1);color:var(--muted)}
 .star[aria-pressed=true]{color:var(--amber)}
 /* editor de prato / cardápio */
+.cf-it{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);padding:6px 0;min-height:52px}
+.cf-it:first-child{border-top:0}
+.cf-it .n{flex:1;min-width:0;font-size:var(--fs-3)}
+.cf-it .n small{display:block;color:var(--muted);font-size:var(--fs-2);font-family:'IBM Plex Mono',monospace}
+.cf-it .cf-g{width:78px;text-align:right;font-family:'IBM Plex Mono',monospace;min-height:44px}
+.cf-it .u{color:var(--muted);font-size:var(--fs-2)}
+.cf-it.off .n{opacity:.5;text-decoration:line-through}
+.pl-it{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);padding:6px 0}
+.pl-it:first-child{border-top:0}
+.pl-it b{width:26px;color:var(--muted);font-size:var(--fs-2)}
+.pl-it input[data-f="nome"]{flex:1;min-width:0}
+.pl-it input[type=time]{width:126px}
+.pl-p{font-size:var(--fs-1);color:var(--muted);margin:-2px 0 6px 34px}
+.pl-chk{display:flex;align-items:center;gap:10px;min-height:48px;font-size:var(--fs-3)}
+.pl-chk input{width:20px;height:20px}
+.pl-h{font-size:var(--fs-2);color:var(--muted);margin:10px 0 2px}
+.pl-l{display:flex;gap:10px;font-size:var(--fs-3);padding:3px 0}
+.pl-l span:nth-child(2){flex:1}
+.cf-tot{text-align:right;font-size:var(--fs-2);color:var(--muted);margin:6px 4px 10px}
 .edit-it{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);padding:6px 0}
 .edit-it:first-child{border-top:0}
 .edit-it .ent{border:0;flex:1}
@@ -230,7 +253,7 @@ svg.ch{display:block;width:100%;height:auto}
 <nav class="tabbar" aria-label="Telas"><div class="in" id="tabbar"></div></nav>
 <div id="layers"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="verFooter" hidden>Dieta · v0.90</div>
+<div id="verFooter" hidden>Dieta · v1.00</div>
 
 <!-- TACO (NEPA-UNICAMP, 4ª ed.) — gerado por scripts/taco.mjs, não editar à mão -->
 <script type="application/json" id="taco">[
@@ -1056,11 +1079,13 @@ function dtUsual(byDay,R,dia,rule){
 // mais novo por id; lápides com mais de 90 dias somem.
 const DT_COLS=["foods","pratos","cardapio","subs","log","dias","hist"];
 const dtDocNovo=()=>({v:1,_syncTs:0,foods:{},pratos:{},cardapio:{},subs:{},log:{},dias:{},hist:{},metas:{em:0,modo:"fixa",kcal:null,p:null,c:null,l:null,ritmo:-0.5,checkin:null},
+  plano:{em:0,folga:[],plantao:null},
   push:{subs:{},cfg:{em:0,ceia:{on:false,hora:"22:30"}},agenda:{em:0,tz:0,itens:[]}}});
 function dtDocNorm(d){
   const o=dtObj(d),n=dtDocNovo();n._syncTs=+o._syncTs||0;
   DT_COLS.forEach(c=>{n[c]={...dtObj(o[c])};});
   const m=dtObj(o.metas);n.metas={...n.metas,...m,em:+m.em||0};
+  n.plano=dtPlanoNorm(o.plano);   // v1.00: inteiro pelo em, como as metas
   // AU9 (v0.90): avisos no celular. subs por aparelho (lápide off), cfg e agenda inteiros pelo em
   const pu=dtObj(o.push),cf=dtObj(pu.cfg),ag=dtObj(pu.agenda);
   n.push={subs:{...dtObj(pu.subs)},cfg:{...n.push.cfg,...cf,ceia:{...n.push.cfg.ceia,...dtObj(cf.ceia)},em:+cf.em||0},
@@ -1076,6 +1101,7 @@ function dtDocMerge(a,b,nowMs){
     });
   });
   o.metas=B.metas.em>A.metas.em?B.metas:A.metas;
+  o.plano=B.plano.em>A.plano.em?B.plano:A.plano;
   new Set([...Object.keys(A.push.subs),...Object.keys(B.push.subs)]).forEach(id=>{const x=A.push.subs[id],y=B.push.subs[id];
     o.push.subs[id]=!x?y:!y?x:((+y.em||0)>(+x.em||0)?y:x);});
   o.push.cfg=B.push.cfg.em>A.push.cfg.em?B.push.cfg:A.push.cfg;
@@ -1096,7 +1122,7 @@ function dtPushAgenda(cfg,ultimoR,diasComUltima,hoje,tz){
     itens.push({id:"ceia:"+dia,em:Date.UTC(y,mo-1,d,hh,mm)-tz*60e3,titulo:"Última refeição sem registro",corpo:"Registre o que comeu à noite, inclusive o que saiu do plano.",url:"./",tag:"ceia"});}
   return {tz,itens};
 }
-const dtDocVazio=d=>{const o=dtDocNorm(d);return DT_COLS.every(c=>!Object.keys(o[c]).length)&&!o.metas.em;};
+const dtDocVazio=d=>{const o=dtDocNorm(d);return DT_COLS.every(c=>!Object.keys(o[c]).length)&&!o.metas.em&&!o.plano.em;};
 // Lê a linha do usuário, mescla com o local e grava se o remoto ficou para trás. Só toca a tabela dieta_data.
 async function dtDocSync(client,userId,local,nowMs,device){
   try{
@@ -1113,20 +1139,21 @@ async function dtDocSync(client,userId,local,nowMs,device){
 }
 
 // ---------- leitura do Control (só select na control_data) ----------
-// Pergunta o _syncTs; se é o do cache, reaproveita. Traz só o que o Dieta usa: plano de refeições, proteína, metas,
+// Pergunta o _syncTs; se é o do cache, reaproveita. Traz só o que o Dieta usa: plano de refeições (reserva), ciclo de treino, proteína, metas,
 // fase, pesagens e doses de GLP-1. Devolve null se o usuário não tem linha no Control.
 async function dtCtlFetch(client,userId,cache){
   const r1=await client.from("control_data").select("ts:data->_syncTs").eq("user_id",userId).maybeSingle();
   if(r1.error)throw r1.error;if(!r1.data)return null;
   const ts=r1.data.ts==null?null:String(r1.data.ts);
-  if(cache&&cache.settings&&ts!=null&&String(cache.ts)===ts)return {...cache,novo:false};
-  const r2=await client.from("control_data").select("settings:data->settings,bio:data->biometrics,glp1:data->glp1").eq("user_id",userId).maybeSingle();
+  if(cache&&cache.settings&&cache.training&&ts!=null&&String(cache.ts)===ts)return {...cache,novo:false};
+  const r2=await client.from("control_data").select("settings:data->settings,bio:data->biometrics,glp1:data->glp1,tp:data->training->pattern,ta:data->training->anchor").eq("user_id",userId).maybeSingle();
   if(r2.error)throw r2.error;if(!r2.data)return null;
   return {...dtCtlPick(r2.data),ts,novo:true};
 }
 function dtCtlPick(raw){
   const s=dtObj(raw&&raw.settings),arr=a=>Array.isArray(a)?a:[];
   return {settings:{meals:s.meals,mealPlan:s.mealPlan,protein:s.protein,goals:s.goals,currentPhase:s.currentPhase,currentPhaseType:s.currentPhaseType},
+    training:{pattern:arr(raw&&raw.tp).map(String),anchor:typeof (raw&&raw.ta)==="string"?raw.ta:null},   // v1.00: só o ciclo, para o tipo do dia
     bio:arr(raw&&raw.bio).filter(b=>b&&b.weight!=null&&b.date).map(b=>({date:String(b.date),weight:+b.weight})),
     glp1:arr(raw&&raw.glp1).filter(g=>g&&g.date).map(g=>({date:String(g.date),drug:g.drug,doseMg:g.doseMg}))};
 }
@@ -1141,6 +1168,65 @@ function dtMealPlan(settings){
     out.push({R,nome:nome||"Refeição "+i,hora,prot:+m.prot>0?+m.prot:null});
   }
   return out;
+}
+// ---------- plano do dia (v1.00): o Dieta é o dono ----------
+// DOC.plano = {em, folga:[{R,nome,hora}], plantao:[…]|null}; plantao null = igual à folga; em 0 = ainda não definido
+// (vale o plano lido do Control, dtMealPlan, como antes). As refeições são sempre R1..Rn, sem buraco: o Control conta
+// as refeições por esse número. O que se come não fica aqui: fica nos pratos e no cardápio (opção com dia "folga",
+// "plantao" ou sem marca = os dois), ajustados na hora de registrar.
+const DT_CICLO_PADRAO=["A","B","C","plantão"];   // o TRAIN_PATTERN_DEF do Control
+const dtHora=h=>/^([01]\d|2[0-3]):[0-5]\d$/.test(String(h||""))?String(h):"";
+function dtPlanoLista(a){
+  const out=[];if(!Array.isArray(a))return out;
+  for(let i=0;i<Math.min(8,a.length);i++){const m=dtObj(a[i]);if(m.R!=="R"+(i+1))break;out.push({R:m.R,nome:String(m.nome||"").trim().slice(0,40),hora:dtHora(m.hora)});}
+  return out;
+}
+function dtPlanoNorm(p){
+  const o=dtObj(p),f=dtPlanoLista(o.folga),t=Array.isArray(o.plantao)?dtPlanoLista(o.plantao):null;
+  return {em:f.length?+o.em||0:0,folga:f,plantao:t&&t.length?t:null};
+}
+// tipo do dia pelo ciclo do Control (training.pattern e anchor, só leitura; mesma conta do rawPlan de lá): a posição
+// de plantão é "plantao", o resto "folga". Sem âncora lida: null (o app usa a folga).
+function dtDiaTipo(tr,dia){
+  const T=dtObj(tr),p=Array.isArray(T.pattern)&&T.pattern.length?T.pattern:DT_CICLO_PADRAO,ok=s=>/^\d{4}-\d{2}-\d{2}$/.test(String(s||""));
+  if(!ok(T.anchor)||!ok(dia))return null;
+  const n=p.length,i=((dtDiff(T.anchor,dia)%n)+n)%n;
+  return dtNorm(p[i]).slice(0,5)==="plant"?"plantao":"folga";
+}
+// refeições do dia: o plano do Dieta no tipo do dia (plantão sem lista própria usa a folga); sem plano, o do Control
+function dtPlano(plano,tipo,settings){
+  const P=dtPlanoNorm(plano);if(!P.em)return dtMealPlan(settings);
+  const L=tipo==="plantao"&&P.plantao?P.plantao:P.folga;
+  return L.map(m=>({R:m.R,nome:m.nome||"Refeição "+m.R.slice(1),hora:m.hora,prot:null}));
+}
+// opções do cardápio de uma refeição: as do tipo do dia primeiro, depois as sem marca; tipo null = todas
+function dtCardOpcoes(cardapio,R,tipo){
+  return Object.values(dtObj(cardapio)).filter(o=>o&&!o.off&&o.R===R&&Array.isArray(o.itens)&&o.itens.length&&(!tipo||!o.dia||o.dia===tipo))
+    .sort((a,b)=>(a.dia?0:1)-(b.dia?0:1)||(a.ord||0)-(b.ord||0)||String(a.nome).localeCompare(String(b.nome)));
+}
+// proteína esperada da refeição = a da primeira opção do cardápio no tipo do dia (null sem cardápio)
+function dtPlanoProt(cardapio,R,tipo){const o=dtCardOpcoes(cardapio,R,tipo)[0];return o?Math.round(dtSum(o.itens).p):null;}
+// item com outra quantidade em gramas (conferência antes de registrar), quando o alimento não está à mão:
+// macros proporcionais; a medida caseira continua (q proporcional)
+function dtAjusta(it,g){
+  const G=+g,o=+(it&&it.g);if(!(G>0)||!(o>0))return it;const k=G/o;
+  const n={...it,g:dtR1(G),q:it.pu==="g"||it.u==="g"?dtR2(G):dtR2((+it.q||0)*k),kcal:Math.round((+it.kcal||0)*k),p:dtR1((+it.p||0)*k),c:dtR1((+it.c||0)*k),l:dtR1((+it.l||0)*k)};
+  if(typeof it.fib==="number")n.fib=dtR1(it.fib*k);if(typeof it.sod==="number")n.sod=Math.round(it.sod*k);
+  return n;
+}
+// arquivo de plano ({formato:"dieta-plano", versao:1, foods, pratos, cardapio, plano?}): confere e devolve o que entra.
+// Itens próprios precisam de por100; pratos e opções, de itens com ref, g e macros; opção precisa de R1..R8.
+const DT_IMP_FMT="dieta-plano";
+function dtImportaPlano(x){
+  const o=dtObj(x),erros=[],arr=a=>Array.isArray(a)?a:Object.values(dtObj(a));
+  if(o.formato!==DT_IMP_FMT||+o.versao!==1)return {erros:["Não é um arquivo de plano do Dieta (formato "+DT_IMP_FMT+", versão 1)"],foods:[],pratos:[],cardapio:[],plano:null};
+  const itOk=i=>i&&typeof i.ref==="string"&&i.ref&&String(i.nome||"").trim()&&+i.g>0&&["kcal","p","c","l"].every(k=>isFinite(+i[k]));
+  const idOk=r=>r&&typeof r.id==="string"&&/^[A-Za-z0-9_-]{2,40}$/.test(r.id);
+  const foods=arr(o.foods).filter(f=>{const ok=idOk(f)&&/^m/.test(f.id)&&String(f.nome||"").trim()&&f.por100&&isFinite(+f.por100.kcal);if(!ok)erros.push("Item próprio inválido: "+(f&&f.nome||"?"));return ok;});
+  const pratos=arr(o.pratos).filter(p=>{const ok=idOk(p)&&String(p.nome||"").trim()&&Array.isArray(p.itens)&&p.itens.length&&p.itens.every(itOk);if(!ok)erros.push("Prato inválido: "+(p&&p.nome||"?"));return ok;}).map(p=>({...p,tipo:p.tipo==="receita"?"receita":"refeicao"}));
+  const cardapio=arr(o.cardapio).filter(c=>{const ok=idOk(c)&&/^R[1-8]$/.test(c.R||"")&&String(c.nome||"").trim()&&Array.isArray(c.itens)&&c.itens.length&&c.itens.every(itOk)&&(!c.dia||c.dia==="folga"||c.dia==="plantao");if(!ok)erros.push("Opção de cardápio inválida: "+(c&&c.nome||"?"));return ok;});
+  const pl=o.plano?dtPlanoNorm({...o.plano,em:1}):null;
+  return {erros,foods,pratos,cardapio,plano:pl&&pl.em?pl:null};
 }
 // refeição do momento: a última do plano cujo horário já chegou (com 45 min de folga); antes da primeira, a primeira
 function dtMealAt(plan,hhmm){
@@ -1204,7 +1290,7 @@ function dtMacrosDe(kcal,p,fracL){const fl=fracL??0.25,l=Math.round(kcal*fl/9);r
 // DIETA — registro de refeições. Grava só na tabela dieta_data; lê a control_data (select).
 // Chaves próprias: dieta_* (localStorage) e caches dieta-* (mesma origem do Control, Tracker e Painel).
 // ============================================================
-const APP_VERSION="0.90";
+const APP_VERSION="1.00";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtN=(v,d=0)=>v==null||!isFinite(v)?"—":Number(v).toLocaleString("pt-BR",{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -1252,7 +1338,7 @@ const live=col=>Object.values(DOC[col]).filter(r=>r&&!r.off);
 const AVISOS_FN="https://ggsevlxwqcbybuybeibz.supabase.co/functions/v1/avisos";
 function avisoDisp(){let d=null;try{d=localStorage.getItem("dieta_push_aparelho");}catch(e){}if(!d){d=Date.now().toString(36)+Math.random().toString(36).slice(2,8);try{localStorage.setItem("dieta_push_aparelho",d);}catch(e){}}return d;}
 function pushAgendaAtual(){
-  try{const pl=plan(),R=pl.length?pl[pl.length-1].R:null;
+  try{const pl=plan(dtKey(new Date())),R=pl.length?pl[pl.length-1].R:null;
     const dias=live("log").filter(e=>e.R===R).map(e=>e.dia);
     const a=dtPushAgenda(DOC.push.cfg,R,dias,dtKey(new Date()),-new Date().getTimezoneOffset());
     if(dtStable({tz:a.tz,itens:a.itens})!==dtStable({tz:DOC.push.agenda.tz,itens:DOC.push.agenda.itens}))DOC.push.agenda={...a,em:Date.now()};
@@ -1326,7 +1412,13 @@ function setFoodMeta(id,patch){
 }
 
 // ---------------- plano, metas e dia ----------------
-const plan=()=>dtMealPlan(CTL&&CTL.settings);
+// v1.00: o plano é do Dieta (DOC.plano), por tipo de dia (folga ou plantão, pelo ciclo lido do Control). A proteína
+// esperada de cada refeição sai da primeira opção do cardápio; sem plano próprio, vale o que veio do Control.
+const tipoDe=d=>dtDiaTipo(CTL&&CTL.training,d||dia)||"folga";
+const temPlantao=()=>!!(CTL&&CTL.training&&CTL.training.anchor);
+const planT=t=>dtPlano(DOC.plano,t,CTL&&CTL.settings).map(m=>({...m,prot:dtPlanoProt(DOC.cardapio,m.R,t)??m.prot}));
+const plan=d=>planT(tipoDe(d));
+const planoTem2=()=>!!dtPlanoNorm(DOC.plano).plantao;   // plantão com lista própria
 const protCtl=()=>dtProtGoal(CTL&&CTL.settings,CTL&&CTL.bio);
 function goals(){const M=DOC.metas,pc=protCtl();return {kcal:+M.kcal>0?+M.kcal:null,p:+M.p>0?+M.p:pc.g,c:+M.c>0?+M.c:null,l:+M.l>0?+M.l:null,pulseG:pc.pulseG,pDoCtl:!(+M.p>0)&&pc.g!=null};}
 const mealName=R=>{const m=plan().find(x=>x.R===R);return m?m.nome:"Refeição "+String(R).slice(1);};
@@ -1451,7 +1543,7 @@ function openTroca(R,oid,i){
     if(!Object.keys(t).length)delete TROCAS[k];back(()=>render());});
   el.querySelector("#tEd").onclick=()=>back(()=>{pratosSeg="subs";goView("pratos");});
 }
-const cardapioDe=R=>live("cardapio").filter(o=>o.R===R&&Array.isArray(o.itens)&&o.itens.length).sort((a,b)=>(a.ord||0)-(b.ord||0)||String(a.nome).localeCompare(b.nome));
+const cardapioDe=(R,tipo)=>dtCardOpcoes(DOC.cardapio,R,tipo===undefined?tipoDe(dia):tipo);
 
 // ---------------- busca e adicionar ----------------
 let ADD=null;   // {R, dia, picker, seg, q, off:[], offQ, offSt}
@@ -1733,6 +1825,34 @@ async function lookupEan(code,R,res,hint){
   const nb=res.querySelector("#scNovo");if(nb)nb.onclick=()=>back(()=>openItem(null,{ean:code,then:f=>openPorcao(f,{R,dia})}));
 }
 
+// ---------------- conferência antes de registrar (v1.00) ----------------
+// Prato ou opção do cardápio entram item por item; aqui se acerta a quantidade do dia (cuscuz 150 → 175 g) ou se tira o
+// que não foi comido. O prato e a opção salvos não mudam.
+function ajustaItem(it,g){
+  const f=it.ref?foodById(it.ref):null;
+  if(f&&f.por100&&isFinite(+f.por100.kcal)){const pu=dtPorcoes(f).find(p=>p.id===it.pu&&p.id!=="g");return {...(pu?dtItem(f,pu,g/pu.g):dtItem(f,null,g)),nome:it.nome};}
+  return dtAjusta(it,g);
+}
+function openConfere(R,d,itens,titulo,depois){
+  const L=itens.map(it=>({it,g:+it.g||0,on:true}));
+  const atual=x=>!x.on||!(x.g>0)?null:x.g===+x.it.g?x.it:ajustaItem(x.it,x.g);
+  const kTxt=a=>a?fmtN(a.kcal)+" kcal · "+fmtG(a.p)+" g P":"fora desta vez";
+  const el=openLayer(`<div class="lh"><button class="ib gh" data-act="back" aria-label="Voltar">${svg("esq")}</button><div style="flex:1"><div class="t">${esc(titulo)}</div><div class="s">${esc(mealName(R))} · ${esc(diaTxt(d))} · confira as quantidades</div></div></div>
+    <div class="lb"><div class="card" style="padding:4px 12px" id="cfIts"></div><div class="cf-tot" id="cfTot"></div>
+    <div class="note">Mude os gramas do que foi diferente hoje e tire o que não comeu. O prato salvo continua igual.</div>
+    <div class="btns" style="margin-top:16px"><button class="b pri" id="cfOk">Registrar</button></div></div>`);
+  const tot=()=>{const t=dtSum(L.map(atual).filter(Boolean));el.querySelector("#cfTot").innerHTML=`<span class="mono">${fmtN(t.kcal)} kcal · ${fmtG(t.p)} g P · ${fmtG(t.c)} g C · ${fmtG(t.l)} g G</span>`;};
+  const draw=()=>{el.querySelector("#cfIts").innerHTML=L.map((x,i)=>`<div class="cf-it${x.on?"":" off"}"><span class="n">${nomeHtml(x.it.nome)}<small id="cfK${i}">${kTxt(atual(x))}</small></span>
+      <input class="cf-g" data-i="${i}" inputmode="decimal" value="${inV(x.g)}" aria-label="Gramas: ${esc(x.it.nome)}"${x.on?"":" disabled"}><span class="u">g</span>
+      <button class="ib gh" data-cx="${i}" aria-label="${x.on?"Tirar":"Voltar com"} ${esc(x.it.nome)}">${svg(x.on?"x":"mais1")}</button></div>`).join("");tot();};
+  draw();
+  el.addEventListener("input",e=>{const i=e.target.dataset?e.target.dataset.i:null;if(i==null)return;const x=L[+i];x.g=num(e.target.value)||0;
+    const k=el.querySelector("#cfK"+i);if(k)k.textContent=x.g>0?kTxt(atual(x)):"sem quantidade";tot();});
+  el.querySelector("#cfIts").addEventListener("click",e=>{const b=e.target.closest("[data-cx]");if(!b)return;const x=L[+b.dataset.cx];x.on=!x.on;draw();});
+  el.querySelector("#cfOk").onclick=()=>{const its=L.map(atual).filter(Boolean);if(!its.length)return toast("Nenhum item para registrar");
+    backTo(0,()=>{addEntries(R,its,d,titulo);if(depois)depois();});};
+}
+
 // ---------------- pratos e cardápio (editor comum) ----------------
 // kind "prato": {id, nome, tipo:"refeicao"|"receita", itens, rende:{porcoes, g}} · kind "cardapio": {id, R, nome, itens, ord}
 function openPrato(rec,kind){
@@ -1744,7 +1864,8 @@ function openPrato(rec,kind){
   const el=openLayer(`<div class="lh"><button class="ib gh" data-act="back" aria-label="Voltar">${svg("esq")}</button><div style="flex:1"><div class="t">${ttl}</div><div class="s">${sub}</div></div></div>
     <div class="lb">
       <div class="field"><label for="eNome">${K==="prato"?"Nome":K==="sub"?"Nome do grupo (ex.: Carboidratos)":"Nome da opção (ex.: A · Frango)"}</label><input id="eNome" autocomplete="off" value="${esc(E.nome||"")}"></div>
-      ${K==="prato"?`<div class="field"><label>Tipo</label><div class="seg" id="eTipo" style="margin:0"><button type="button" data-t="refeicao" aria-pressed="${E.tipo==="refeicao"}">Refeição (itens separados)</button><button type="button" data-t="receita" aria-pressed="${E.tipo==="receita"}">Receita (rende porções)</button></div></div>`:""}
+      ${K==="prato"?`<div class="field"><label>Tipo</label><div class="seg" id="eTipo" style="margin:0"><button type="button" data-t="refeicao" aria-pressed="${E.tipo==="refeicao"}">Itens separados (ajusta na hora)</button><button type="button" data-t="receita" aria-pressed="${E.tipo==="receita"}">Receita (rende porções)</button></div></div>`:""}
+      ${K==="cardapio"?`<div class="field"><label>Vale para</label><div class="seg" id="eDia" style="margin:0">${[["","Os dois"],["folga","Folga"],["plantao","Plantão"]].map(([v,n])=>`<button type="button" data-d="${v}" aria-pressed="${(E.dia||"")===v}">${n}</button>`).join("")}</div></div>`:""}
       <div id="eRende"></div>${K==="sub"?`<div class="note">Cada item na quantidade que equivale às outras, como na lista da nutricionista: 100 g de arroz = 130 g de batata = 50 g de pão. No Hoje, “Trocar” num item do cardápio mostra os equivalentes já na quantidade certa.</div>`:""}
       <div class="sec-h"><h3>${K==="sub"?"Equivalentes":"Itens"}</h3><small id="eTot"></small></div>
       <div class="card" style="padding:4px 12px" id="eIts"></div>
@@ -1765,6 +1886,7 @@ function openPrato(rec,kind){
   };
   draw();
   el.addEventListener("input",e=>{if(e.target.id==="eRP"){E.rende.porcoes=num(e.target.value);}if(e.target.id==="eRG"){E.rende.g=num(e.target.value);}if(e.target.id==="eRP"||e.target.id==="eRG"){const n=el.querySelector("#eRende .note");const pf=dtPratoFood({...E,id:"x",nome:"x"});if(n&&pf)n.textContent="1 porção = "+fmtN(pf.porcoes[0].g)+" g · "+fmtN(pf.por100.kcal*pf.porcoes[0].g/100)+" kcal · "+fmtG(pf.por100.p*pf.porcoes[0].g/100)+" g P.";}});
+  const ed=el.querySelector("#eDia");if(ed)ed.addEventListener("click",e=>{const b=e.target.closest("[data-d]");if(!b)return;E.dia=b.dataset.d;ed.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b));});
   const tp=el.querySelector("#eTipo");if(tp)tp.addEventListener("click",e=>{const b=e.target.closest("[data-t]");if(!b)return;E.tipo=b.dataset.t;tp.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b));draw();});
   el.querySelector("#eIts").addEventListener("click",e=>{
     const x=e.target.closest("[data-ex]");if(x){E.itens.splice(+x.dataset.ex,1);draw();return;}
@@ -1777,11 +1899,59 @@ function openPrato(rec,kind){
     if(K==="sub"){if(E.itens.length<2)return toast("Um grupo precisa de ao menos dois itens");if(new Set(E.itens.map(i=>i.ref)).size<E.itens.length)return toast("Há um item repetido no grupo");if(E.itens.some(i=>!(+i.g>0)))return toast("Toda quantidade precisa ser maior que zero");}
     if(K==="prato"&&E.tipo==="receita"&&E.itens.some(i=>i.ref&&i.ref.startsWith("p:")))return toast("Uma receita não pode conter outra receita");
     E.id=E.id||uid();
-    if(K==="cardapio"&&E.ord==null)E.ord=cardapioDe(E.R).length;
+    if(K==="cardapio"&&E.ord==null)E.ord=cardapioDe(E.R,null).length;
     if(K!=="prato"||E.tipo!=="receita")delete E.rende;
+    if(K==="cardapio"&&E.dia!=="folga"&&E.dia!=="plantao")delete E.dia;
     put(col,E);save();render();back(()=>toast(K==="prato"?"Prato salvo":K==="sub"?"Grupo de trocas salvo":"Opção salva no cardápio"));
   };
   const dl=el.querySelector("#eDel");if(dl)dl.onclick=()=>{const copia={...DOC[col][E.id]};drop(col,E.id);save();render();back(()=>toast("Excluído",()=>{put(col,copia);save();render();}));};
+}
+
+// ---------------- plano do dia (v1.00) ----------------
+// Só refeições e horários, para folga e plantão. O que se come fica nos pratos e no cardápio.
+function openPlano(){
+  const PN=dtPlanoNorm(DOC.plano),cp=l=>l.map(m=>({R:m.R,nome:m.nome,hora:m.hora}));
+  const E={folga:cp(PN.em?PN.folga:dtMealPlan(CTL&&CTL.settings)),plantao:PN.plantao?cp(PN.plantao):null},S={t:"folga"};
+  const el=openLayer(`<div class="lh"><button class="ib gh" data-act="back" aria-label="Voltar">${svg("esq")}</button><div style="flex:1"><div class="t">Plano do dia</div><div class="s">Refeições e horários · folga e plantão</div></div></div>
+    <div class="lb"><div class="seg" id="plSeg" role="group" aria-label="Tipo de dia"><button type="button" data-t="folga" aria-pressed="true">Folga</button><button type="button" data-t="plantao" aria-pressed="false">Plantão</button></div>
+    <div id="plBody"></div>
+    <div class="note">O tipo do dia vem do ciclo do Control (A, B, C, plantão). A proteína de cada refeição sai da primeira opção do cardápio dela.</div>
+    <div class="btns" style="margin-top:16px"><button class="b pri" id="plSave">Salvar</button></div></div>`);
+  const lista=()=>S.t==="plantao"?E.plantao:E.folga;
+  const draw=()=>{
+    const t=S.t,L=lista();let x="";
+    if(t==="plantao")x+=`<label class="pl-chk"><input type="checkbox" id="plIg"${E.plantao?"":" checked"}><span>No plantão, o mesmo plano da folga</span></label>`;
+    if(L){x+=`<div class="card" style="padding:4px 12px">`+L.map((m,i)=>{const p=dtPlanoProt(DOC.cardapio,m.R,t);
+        return `<div class="pl-it"><b class="mono">${m.R}</b><input data-i="${i}" data-f="nome" value="${esc(m.nome)}" placeholder="Nome" aria-label="Nome da ${m.R}" autocomplete="off"><input data-i="${i}" data-f="hora" type="time" value="${esc(m.hora)}" aria-label="Horário da ${m.R}"></div>${p?`<div class="pl-p">cardápio: ${fmtN(p)} g de proteína</div>`:""}`;}).join("")+`</div>
+      <div class="macts">${L.length<8?`<button class="lnk" id="plAdd">${svg("mais1")}Refeição</button>`:""}${L.length>1?`<button class="lnk dn" id="plDel">Tirar a ${L[L.length-1].R}</button>`:""}</div>`;}
+    el.querySelector("#plBody").innerHTML=x;
+  };
+  draw();
+  el.querySelector("#plSeg").addEventListener("click",e=>{const b=e.target.closest("[data-t]");if(!b)return;S.t=b.dataset.t;el.querySelectorAll("#plSeg button").forEach(x=>x.setAttribute("aria-pressed",x===b));draw();});
+  el.addEventListener("input",e=>{const i=e.target.dataset?e.target.dataset.i:null;if(i==null||!lista())return;lista()[+i][e.target.dataset.f]=e.target.value;});
+  el.addEventListener("change",e=>{if(e.target.id==="plIg"){E.plantao=e.target.checked?null:cp(E.folga);draw();}});
+  el.querySelector("#plBody").addEventListener("click",e=>{const L=lista();if(!L)return;
+    if(e.target.closest("#plAdd")){L.push({R:"R"+(L.length+1),nome:"",hora:""});draw();}
+    if(e.target.closest("#plDel")){L.pop();draw();}});
+  el.querySelector("#plSave").onclick=()=>{
+    for(const L of [E.folga,E.plantao].filter(Boolean))if(L.some(m=>m.hora&&!dtHora(m.hora)))return toast("Confira os horários");
+    const ant=JSON.parse(JSON.stringify(DOC.plano)),n=dtPlanoNorm({...E,em:Date.now()});
+    if(!n.em)return toast("O plano precisa de ao menos uma refeição");
+    DOC.plano=n;save();render();back(()=>toast("Plano salvo · o Control lê daqui",()=>{DOC.plano={...ant,em:Date.now()};save();render();}));
+  };
+}
+// arquivo de plano (pratos, cardápio, plano e itens próprios), conferido por dtImportaPlano; um desfazer só
+async function importaPlano(file){
+  let x=null;try{x=JSON.parse(await file.text());}catch(e){return toast("Arquivo ilegível");}
+  const r=dtImportaPlano(x),n=r.pratos.length+r.cardapio.length+r.foods.length;
+  if(!n&&!r.plano)return toast(r.erros[0]||"Nada para importar");
+  const txt=[r.pratos.length&&r.pratos.length+" pratos",r.cardapio.length&&r.cardapio.length+" opções de cardápio",r.foods.length&&r.foods.length+" itens próprios",r.plano&&"o plano do dia (folga"+(r.plano.plantao?" e plantão":"")+")"].filter(Boolean).join(", ");
+  if(!confirm("Importar "+txt+"?"+(r.erros.length?"\n\nFicam de fora: "+r.erros.join("; "):"")+"\n\nRegistros com o mesmo id são substituídos."))return;
+  const ant={foods:{},pratos:{},cardapio:{},plano:JSON.parse(JSON.stringify(DOC.plano))};
+  [["foods",r.foods],["pratos",r.pratos],["cardapio",r.cardapio]].forEach(([c,l])=>l.forEach(rec=>{ant[c][rec.id]=DOC[c][rec.id]||null;put(c,JSON.parse(JSON.stringify(rec)));}));
+  if(r.plano)DOC.plano={...r.plano,em:Date.now()};
+  save();render();
+  toast("Importado: "+txt,()=>{["foods","pratos","cardapio"].forEach(c=>Object.entries(ant[c]).forEach(([id,v])=>{if(v)put(c,v);else drop(c,id);}));DOC.plano={...ant.plano,em:Date.now()};save();render();});
 }
 
 // ---------------- tela Pratos ----------------
@@ -1798,9 +1968,13 @@ function vPratos(){
       :`<div class="empty">Pratos são combinações que você repete: uma marmita, uma receita, o café de sempre.<br>Crie aqui ou toque em “Salvar como prato” numa refeição do Hoje.</div>`;
   }else if(pratosSeg==="cardapio"){
     h+=`<p class="muted" style="font-size:var(--fs-3);margin:0 4px 10px">As opções do cardápio da nutricionista aparecem no Hoje, na refeição, para marcar com um toque.</p>`;
-    plan().forEach(m=>{const ops=cardapioDe(m.R);
-      h+=`<div class="sec-h"><h3>${esc(m.nome)}</h3><small>${esc(m.hora)}</small><span class="sp"></span><button class="lnk" data-act="novaOpt" data-r="${m.R}">${svg("mais1")}Opção</button></div>`;
-      h+=ops.length?ops.map(o=>{const t=dtSum(o.itens);return `<button type="button" class="dish" data-act="editOpt" data-id="${esc(o.id)}"><span class="ic">${svg("lista")}</span><span class="tx"><b>${esc(o.nome)}</b><small>${esc(o.itens.map(i=>i.nome.split(",")[0]).join(", "))}</small><small class="mono">${fmtN(t.kcal)} kcal · ${fmtG(t.p)} g P</small></span></button>`;}).join(""):`<p class="muted" style="font-size:var(--fs-2);margin:0 4px 8px">Sem opções.</p>`;});
+    // v1.00: refeições da folga e do plantão juntas; a opção marcada para um tipo de dia leva a etiqueta
+    const pf=planT("folga"),pp=planoTem2()?planT("plantao"):[],rs=[...new Set([...pf,...pp].map(m=>m.R))].sort();
+    rs.forEach(R=>{const a=pf.find(m=>m.R===R),b=pp.find(m=>m.R===R),ops=cardapioDe(R,null);
+      const nm=a&&b&&(a.nome!==b.nome||a.hora!==b.hora)?`${esc(a.nome)} <span class="muted">· plantão: ${esc(b.nome)}</span>`:esc((a||b).nome);
+      const hr=[a&&a.hora,b&&b.hora&&b.hora!==(a&&a.hora)?b.hora+" no plantão":""].filter(Boolean).join(" · ");
+      h+=`<div class="sec-h"><h3>${nm}</h3><small>${esc(hr)}</small><span class="sp"></span><button class="lnk" data-act="novaOpt" data-r="${R}">${svg("mais1")}Opção</button></div>`;
+      h+=ops.length?ops.map(o=>{const t=dtSum(o.itens);return `<button type="button" class="dish" data-act="editOpt" data-id="${esc(o.id)}"><span class="ic">${svg("lista")}</span><span class="tx"><b>${esc(o.nome)}${o.dia?` <span class="pill">${o.dia==="plantao"?"plantão":"folga"}</span>`:""}</b><small>${esc(o.itens.map(i=>i.nome.split(",")[0]).join(", "))}</small><small class="mono">${fmtN(t.kcal)} kcal · ${fmtG(t.p)} g P</small></span></button>`;}).join(""):`<p class="muted" style="font-size:var(--fs-2);margin:0 4px 8px">Sem opções.</p>`;});
   }else if(pratosSeg==="subs"){
     h+=`<p class="muted" style="font-size:var(--fs-3);margin:0 4px 10px">A lista de substituições da nutricionista: grupos de itens em quantidades equivalentes. No Hoje, “Trocar” num item do cardápio usa estes grupos.</p>`;
     h+=`<button class="b wide" data-act="novaSub" style="margin-bottom:12px">${svg("mais1")}Novo grupo</button>`;
@@ -1937,11 +2111,18 @@ function vMais(){
     ${M.modo==="adaptativa"?`<div class="field"><label for="mR">Ritmo desejado do peso</label><select id="mR">${[-1,-0.75,-0.5,-0.25,0,0.25,0.5].map(r=>`<option value="${r}"${+M.ritmo===r?" selected":""}>${r>0?"+":""}${fmtN(r,2)} % do peso por semana${r===0?" (manter)":""}</option>`).join("")}</select></div>`:""}
     <div class="note">${pc.g?`Proteína do Control: ${fmtN(pc.perKg,1)} g/kg × ${fmtN(pc.kg,1)} kg = <b>${fmtN(pc.g)} g</b>. Deixe o campo vazio para seguir o Control.`:"Sem a proteína do Control (entre com a conta abaixo) — digite a meta."}</div>
     <div class="btns col"><button class="b pri" data-act="salvaMetas">Salvar metas</button><button class="b" data-act="distribuir">Calcular carboidrato e gordura pelo resto</button></div></section>`;
+  // plano do dia (v1.00): o Dieta é o dono; o Control lê daqui
+  const PN=dtPlanoNorm(DOC.plano),pf=planT("folga"),pp=PN.plantao?planT("plantao"):null;
+  const lin=l=>l.map(m=>`<div class="pl-l"><span class="mono">${esc(m.hora||"--:--")}</span><span>${esc(m.nome)}</span>${m.prot?`<span class="mono muted">${fmtN(m.prot)} g P</span>`:""}</div>`).join("");
+  h+=`<section class="card" id="plano"><h2>Plano do dia</h2><div class="cs">${PN.em?"Refeições e horários ficam aqui, e o Control lê este plano. O que entra em cada refeição fica nos pratos e no cardápio.":"Ainda vem do Control. Ao salvar aqui, o plano passa a ser do Dieta e o Control passa a ler daqui."}</div>
+    <div class="pl-h">Folga</div>${lin(pf)}${pp?`<div class="pl-h">Plantão</div>${lin(pp)}`:PN.em?`<div class="cs" style="margin-top:8px">No plantão, o mesmo plano.</div>`:""}
+    <div class="cs" style="margin-top:8px">${temPlantao()?"Hoje é dia de "+(tipoDe(hoje())==="plantao"?"plantão":"folga")+" pelo ciclo do Control.":"Sem o ciclo do Control (entre com a conta abaixo), todo dia usa o plano da folga."}</div>
+    <button class="b wide" data-act="editPlano" style="margin-top:10px">Editar o plano</button></section>`;
   // conta
   const ctlTxt=CTL&&CTL.settings?`Lido do Control: ${plan().length} refeições${pc.kg?", último peso "+fmtN(pc.kg,1)+" kg":""}.`:"Ainda sem dados do Control.";
   h+=`<section class="card"><h2>Conta e sincronização</h2>`;
   if(_sbLib!=="ok")h+=`<div class="cs">${_sbLib==="carregando"?"Carregando…":"Sem conexão com o servidor — os dados ficam neste aparelho."}</div>`;
-  else if(!USER)h+=`<div class="cs">Entre com o mesmo e-mail do Control: o Dieta lê o plano de refeições e o peso de lá e guarda os seus registros na nuvem.</div>
+  else if(!USER)h+=`<div class="cs">Entre com o mesmo e-mail do Control: o Dieta lê o ciclo de treino e o peso de lá e guarda os seus registros na nuvem.</div>
     <div class="field"><label for="sbEmail">E-mail</label><input id="sbEmail" type="email" autocomplete="email" inputmode="email"></div><button class="b pri wide" data-act="link">Enviar link de acesso</button>`;
   else h+=`<div class="cs">${esc(USER.email)} · ${syncTxt()}</div><p class="cs">${ctlTxt}</p><div class="btns"><button class="b" data-act="agora">Sincronizar agora</button><button class="b gh" data-act="sair">Sair</button></div>`;
   h+=`</section>`;
@@ -1963,7 +2144,8 @@ function vMais(){
   // dados
   const nLog=live("log").length,nDias=byDay().size;
   h+=`<section class="card"><h2>Dados</h2><div class="cs">${fmtN(nLog)} itens registrados em ${fmtN(nDias)} dias · ${live("pratos").length} pratos · ${live("cardapio").length} opções de cardápio · ${live("subs").length} grupos de trocas · ${live("foods").filter(f=>f.por100).length} itens próprios</div>
-    <button class="b" data-act="exportar">Exportar (JSON)</button></section>`;
+    <div class="btns"><button class="b" data-act="exportar">Exportar (JSON)</button><button class="b" data-act="importar">Importar plano</button></div>
+    <input type="file" id="impFile" accept=".json,application/json" hidden></section>`;
   h+=`<section class="card"><h2>Sobre os dados dos alimentos</h2><div class="cs" style="margin:0">
     <p><b>TACO</b> — Tabela Brasileira de Composição de Alimentos, NEPA-UNICAMP, 4ª edição (2011). ${fmtN(TACO.length)} alimentos, embutidos no app (funcionam sem internet).</p>
     <p><b>Open Food Facts</b> — produtos com código de barras (openfoodfacts.org), dados abertos sob a licença ODbL, preenchidos por voluntários: confira com a embalagem.</p>
@@ -1976,7 +2158,7 @@ function vMais(){
 const VIEWS=[["hoje","Hoje"],["pratos","Pratos"],["semana","Semana"],["mais","Mais"]];
 function renderSub(){
   const s=$("#hSub");if(!s)return;
-  if(cur==="hoje")s.textContent=diaTxt(dia)+(dia===hoje()?" · hoje":"")+" · "+syncTxt();
+  if(cur==="hoje")s.textContent=diaTxt(dia)+(dia===hoje()?" · hoje":"")+(temPlantao()&&tipoDe(dia)==="plantao"?" · plantão":"")+" · "+syncTxt();
   else s.textContent=syncTxt();
 }
 function syncTxt(){
@@ -2003,7 +2185,7 @@ function render(){
 function goView(v){cur=v;if(v==="hoje")dia=hoje();history.replaceState(history.state,"","#"+v);window.scrollTo(0,0);render();}
 
 // ---------------- eventos ----------------
-document.addEventListener("change",e=>{if(e.target.id==="avCeiaH"&&/^\d{2}:\d{2}$/.test(e.target.value))avisoCfg({hora:e.target.value});});
+document.addEventListener("change",e=>{if(e.target.id==="impFile"&&e.target.files&&e.target.files[0]){importaPlano(e.target.files[0]);return;}if(e.target.id==="avCeiaH"&&/^\d{2}:\d{2}$/.test(e.target.value))avisoCfg({hora:e.target.value});});
 document.addEventListener("click",async e=>{
   if(e.target.id==="avCeia"){avisoCfg({on:e.target.checked});return;}
   const tv=e.target.closest("#tabbar [data-v]");if(tv){goView(tv.dataset.v);return;}
@@ -2019,7 +2201,7 @@ document.addEventListener("click",async e=>{
   if(act==="ent"){const en=DOC.log[id];if(en)openPorcao(foodById(en.ref)||{id:en.ref,nome:en.nome,fonte:"meu",por100:en.g>0?{kcal:en.kcal*100/en.g,p:en.p*100/en.g,c:en.c*100/en.g,l:en.l*100/en.g}:{}},{R:en.R,dia:en.dia,entry:en});return;}
   if(act==="pick"){const f=foodById(id);if(!f)return;openPorcao(f,ADD&&ADD.picker?{picker:ADD.picker,R:ADD.R}:{R:ADD?ADD.R:curMeal(),dia:ADD?ADD.dia:dia});return;}
   if(act==="pickOff"){const o=ADD&&ADD.off[+a.dataset.i];if(!o)return;const f=saveOff(o);openPorcao(f,ADD.picker?{picker:ADD.picker,R:ADD.R}:{R:ADD.R,dia:ADD.dia});return;}
-  if(act==="pickPrato"){const p=DOC.pratos[id];if(!p)return;if(ADD&&ADD.picker){const pk=ADD.picker;back(()=>p.itens.forEach(it=>pk(it)));return;}const Rr=ADD?ADD.R:curMeal(),dd=ADD?ADD.dia:dia;addEntries(Rr,p.itens,dd,p.nome);return;}
+  if(act==="pickPrato"){const p=DOC.pratos[id];if(!p)return;if(ADD&&ADD.picker){const pk=ADD.picker;back(()=>p.itens.forEach(it=>pk(it)));return;}const Rr=ADD?ADD.R:curMeal(),dd=ADD?ADD.dia:dia;openConfere(Rr,dd,p.itens,p.nome);return;}
   if(act==="limpaQ"){const i=$("#addQ");i.value="";ADD.q="";a.hidden=true;renderAddRes();i.focus();return;}
   if(act==="novoItem"){openItem(null,{then:f=>{if(ADD)openPorcao(f,ADD.picker?{picker:ADD.picker,R:ADD.R}:{R:ADD.R,dia:ADD.dia});}});return;}
   if(act==="iaSalvar"){const v=($("#iaKey").value||"").trim();if(!/^sk-ant-/.test(v))return toast("A chave começa com sk-ant-");try{localStorage.setItem("dieta_ia_key",v);}catch(e){}render();toast("Chave guardada neste aparelho");return;}
@@ -2027,7 +2209,7 @@ document.addEventListener("click",async e=>{
   if(act==="iaApagar"){try{localStorage.removeItem("dieta_ia_key");}catch(e){}render();toast("Chave apagada deste aparelho");return;}
   if(act==="editItem"){const f=foodById(id);if(f)openItem(f);return;}
   if(act==="opt"){selOpt[R]=id;render();return;}
-  if(act==="comiOpt"){const o=DOC.cardapio[id];if(!o)return;const k=trocaKey(R,id),tr=!!TROCAS[k];addEntries(R,optItens(R,o),dia,o.nome+(tr?" com troca":""));delete TROCAS[k];return;}
+  if(act==="comiOpt"){const o=DOC.cardapio[id];if(!o)return;const k=trocaKey(R,id),tr=!!TROCAS[k];openConfere(R,dia,optItens(R,o),o.nome+(tr?" com troca":""),()=>{delete TROCAS[k];});return;}
   if(act==="troca"){openTroca(R,id,+a.dataset.i);return;}
   if(act==="novaSub"){openPrato({nome:"",itens:[]},"sub");return;}
   if(act==="editSub"){const g=DOC.subs[id];if(g)openPrato(g,"sub");return;}
@@ -2040,7 +2222,7 @@ document.addEventListener("click",async e=>{
   if(act==="usualPrato"){const u=dtUsual(byDay(),R,dia);if(u)openPrato({nome:mealName(R)+" de sempre",tipo:"refeicao",itens:u.itens},"prato");return;}
   if(act==="novoPrato"){openPrato(null,"prato");return;}
   if(act==="editPrato"){const p=DOC.pratos[id];if(p)openPrato(p,"prato");return;}
-  if(act==="novaOpt"){const n=cardapioDe(R).length;openPrato({R,nome:String.fromCharCode(65+n)+" · ",itens:[]},"cardapio");return;}
+  if(act==="novaOpt"){const n=cardapioDe(R,null).length;openPrato({R,nome:String.fromCharCode(65+n)+" · ",itens:[]},"cardapio");return;}
   if(act==="editOpt"){const o=DOC.cardapio[id];if(o)openPrato(o,"cardapio");return;}
   if(act==="completo"){const c=DOC.dias[dia],v=!(c&&!c.off&&c.completo);put("dias",{id:dia,completo:v});save();render();if(v)toast("Dia marcado como completo");return;}
   if(act==="goMetas"){goView("mais");setTimeout(()=>{const m=$("#mK");if(m)m.focus();},60);return;}
@@ -2052,6 +2234,8 @@ document.addEventListener("click",async e=>{
   if(act==="salvaMetas"){const v=s=>{const x=num($(s).value);return x>0?Math.round(x):null;};const r=$("#mR");
     DOC.metas={...DOC.metas,kcal:v("#mK"),p:v("#mP"),c:v("#mC"),l:v("#mL"),ritmo:r?+r.value:DOC.metas.ritmo,em:Date.now()};
     put("hist",{id:uid(),de:hoje(),kcal:DOC.metas.kcal,p:DOC.metas.p,c:DOC.metas.c,l:DOC.metas.l,origem:"manual"});save();render();toast("Metas salvas");return;}
+  if(act==="editPlano"){openPlano();return;}
+  if(act==="importar"){const f=$("#impFile");if(f){f.value="";f.click();}return;}
   if(act==="exportar"){const b=new Blob([JSON.stringify({app:"Dieta",versao:APP_VERSION,exportado:new Date().toISOString(),dados:{...DOC,push:undefined}},null,1)],{type:"application/json"});
     const u=URL.createObjectURL(b),l=document.createElement("a");l.href=u;l.download="dieta_"+hoje()+".json";document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);return;}
   if(act==="link"){const em=($("#sbEmail").value||"").trim();if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em))return toast("Confira o e-mail");const c=sbClient();if(!c)return;a.disabled=true;
