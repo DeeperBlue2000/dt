@@ -253,7 +253,7 @@ svg.ch{display:block;width:100%;height:auto}
 <nav class="tabbar" aria-label="Telas"><div class="in" id="tabbar"></div></nav>
 <div id="layers"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="verFooter" hidden>Dieta · v1.00</div>
+<div id="verFooter" hidden>Dieta · v1.01</div>
 
 <!-- TACO (NEPA-UNICAMP, 4ª ed.) — gerado por scripts/taco.mjs, não editar à mão -->
 <script type="application/json" id="taco">[
@@ -1214,19 +1214,23 @@ function dtAjusta(it,g){
   if(typeof it.fib==="number")n.fib=dtR1(it.fib*k);if(typeof it.sod==="number")n.sod=Math.round(it.sod*k);
   return n;
 }
-// arquivo de plano ({formato:"dieta-plano", versao:1, foods, pratos, cardapio, plano?}): confere e devolve o que entra.
+// arquivo de plano ({formato:"dieta-plano", versao:1, foods, pratos, cardapio, plano?, metas?}): confere e devolve o que entra.
+// metas (v1.01) = {kcal, p, c, l} em kcal e gramas; só entra com os quatro valores em faixa plausível.
 // Itens próprios precisam de por100; pratos e opções, de itens com ref, g e macros; opção precisa de R1..R8.
 const DT_IMP_FMT="dieta-plano";
 function dtImportaPlano(x){
   const o=dtObj(x),erros=[],arr=a=>Array.isArray(a)?a:Object.values(dtObj(a));
-  if(o.formato!==DT_IMP_FMT||+o.versao!==1)return {erros:["Não é um arquivo de plano do Dieta (formato "+DT_IMP_FMT+", versão 1)"],foods:[],pratos:[],cardapio:[],plano:null};
+  if(o.formato!==DT_IMP_FMT||+o.versao!==1)return {erros:["Não é um arquivo de plano do Dieta (formato "+DT_IMP_FMT+", versão 1)"],foods:[],pratos:[],cardapio:[],plano:null,metas:null};
   const itOk=i=>i&&typeof i.ref==="string"&&i.ref&&String(i.nome||"").trim()&&+i.g>0&&["kcal","p","c","l"].every(k=>isFinite(+i[k]));
   const idOk=r=>r&&typeof r.id==="string"&&/^[A-Za-z0-9_-]{2,40}$/.test(r.id);
   const foods=arr(o.foods).filter(f=>{const ok=idOk(f)&&/^m/.test(f.id)&&String(f.nome||"").trim()&&f.por100&&isFinite(+f.por100.kcal);if(!ok)erros.push("Item próprio inválido: "+(f&&f.nome||"?"));return ok;});
   const pratos=arr(o.pratos).filter(p=>{const ok=idOk(p)&&String(p.nome||"").trim()&&Array.isArray(p.itens)&&p.itens.length&&p.itens.every(itOk);if(!ok)erros.push("Prato inválido: "+(p&&p.nome||"?"));return ok;}).map(p=>({...p,tipo:p.tipo==="receita"?"receita":"refeicao"}));
   const cardapio=arr(o.cardapio).filter(c=>{const ok=idOk(c)&&/^R[1-8]$/.test(c.R||"")&&String(c.nome||"").trim()&&Array.isArray(c.itens)&&c.itens.length&&c.itens.every(itOk)&&(!c.dia||c.dia==="folga"||c.dia==="plantao");if(!ok)erros.push("Opção de cardápio inválida: "+(c&&c.nome||"?"));return ok;});
   const pl=o.plano?dtPlanoNorm({...o.plano,em:1}):null;
-  return {erros,foods,pratos,cardapio,plano:pl&&pl.em?pl:null};
+  let metas=null;
+  if(o.metas){const m=dtObj(o.metas),v=k=>Math.round(+m[k]),ok=(k,a,b)=>isFinite(+m[k])&&+m[k]>=a&&+m[k]<=b;
+    if(ok("kcal",800,6000)&&ok("p",20,500)&&ok("c",0,1000)&&ok("l",10,300))metas={kcal:v("kcal"),p:v("p"),c:v("c"),l:v("l")};else erros.push("Metas fora da faixa");}
+  return {erros,foods,pratos,cardapio,plano:pl&&pl.em?pl:null,metas};
 }
 // refeição do momento: a última do plano cujo horário já chegou (com 45 min de folga); antes da primeira, a primeira
 function dtMealAt(plan,hhmm){
@@ -1290,7 +1294,7 @@ function dtMacrosDe(kcal,p,fracL){const fl=fracL??0.25,l=Math.round(kcal*fl/9);r
 // DIETA — registro de refeições. Grava só na tabela dieta_data; lê a control_data (select).
 // Chaves próprias: dieta_* (localStorage) e caches dieta-* (mesma origem do Control, Tracker e Painel).
 // ============================================================
-const APP_VERSION="1.00";
+const APP_VERSION="1.01";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtN=(v,d=0)=>v==null||!isFinite(v)?"—":Number(v).toLocaleString("pt-BR",{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -1944,14 +1948,18 @@ function openPlano(){
 async function importaPlano(file){
   let x=null;try{x=JSON.parse(await file.text());}catch(e){return toast("Arquivo ilegível");}
   const r=dtImportaPlano(x),n=r.pratos.length+r.cardapio.length+r.foods.length;
-  if(!n&&!r.plano)return toast(r.erros[0]||"Nada para importar");
-  const txt=[r.pratos.length&&r.pratos.length+" pratos",r.cardapio.length&&r.cardapio.length+" opções de cardápio",r.foods.length&&r.foods.length+" itens próprios",r.plano&&"o plano do dia (folga"+(r.plano.plantao?" e plantão":"")+")"].filter(Boolean).join(", ");
+  if(!n&&!r.plano&&!r.metas)return toast(r.erros[0]||"Nada para importar");
+  const mt=r.metas?"as metas do dia ("+fmtN(r.metas.kcal)+" kcal · P "+fmtN(r.metas.p)+" g · C "+fmtN(r.metas.c)+" g · G "+fmtN(r.metas.l)+" g)":"";
+  const txt=[r.pratos.length&&r.pratos.length+" pratos",r.cardapio.length&&r.cardapio.length+" opções de cardápio",r.foods.length&&r.foods.length+" itens próprios",r.plano&&"o plano do dia (folga"+(r.plano.plantao?" e plantão":"")+")",mt].filter(Boolean).join(", ");
   if(!confirm("Importar "+txt+"?"+(r.erros.length?"\n\nFicam de fora: "+r.erros.join("; "):"")+"\n\nRegistros com o mesmo id são substituídos."))return;
-  const ant={foods:{},pratos:{},cardapio:{},plano:JSON.parse(JSON.stringify(DOC.plano))};
+  const ant={foods:{},pratos:{},cardapio:{},plano:JSON.parse(JSON.stringify(DOC.plano)),metas:{...DOC.metas}};let hid=null;
   [["foods",r.foods],["pratos",r.pratos],["cardapio",r.cardapio]].forEach(([c,l])=>l.forEach(rec=>{ant[c][rec.id]=DOC[c][rec.id]||null;put(c,JSON.parse(JSON.stringify(rec)));}));
   if(r.plano)DOC.plano={...r.plano,em:Date.now()};
+  // metas: entram como meta fixa (o modo adaptativo continua, se estiver ligado) e ficam no histórico como manuais
+  if(r.metas){DOC.metas={...DOC.metas,...r.metas,em:Date.now()};hid=uid();put("hist",{id:hid,de:hoje(),...r.metas,origem:"manual"});}
   save();render();
-  toast("Importado: "+txt,()=>{["foods","pratos","cardapio"].forEach(c=>Object.entries(ant[c]).forEach(([id,v])=>{if(v)put(c,v);else drop(c,id);}));DOC.plano={...ant.plano,em:Date.now()};save();render();});
+  toast("Importado: "+txt,()=>{["foods","pratos","cardapio"].forEach(c=>Object.entries(ant[c]).forEach(([id,v])=>{if(v)put(c,v);else drop(c,id);}));DOC.plano={...ant.plano,em:Date.now()};
+    if(hid){DOC.metas={...ant.metas,em:Date.now()};drop("hist",hid);}save();render();});
 }
 
 // ---------------- tela Pratos ----------------
