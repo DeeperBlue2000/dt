@@ -292,7 +292,7 @@ svg.ch{display:block;width:100%;height:auto}
 <nav class="tabbar" aria-label="Telas"><div class="in" id="tabbar"></div></nav>
 <div id="layers"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="verFooter" hidden>Dieta · v1.50</div>
+<div id="verFooter" hidden>Dieta · v1.51</div>
 
 <!-- TACO (NEPA-UNICAMP, 4ª ed.) — gerado por scripts/taco.mjs, não editar à mão -->
 <script type="application/json" id="taco">[
@@ -1444,7 +1444,7 @@ function dtPropostaLim(prop,atual,rule){
 // DIETA — registro de refeições. Grava só na tabela dieta_data; lê a control_data (select).
 // Chaves próprias: dieta_* (localStorage) e caches dieta-* (mesma origem do Control, Tracker e Painel).
 // ============================================================
-const APP_VERSION="1.50";
+const APP_VERSION="1.51";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtN=(v,d=0)=>v==null||!isFinite(v)?"—":Number(v).toLocaleString("pt-BR",{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -2435,6 +2435,7 @@ function vMais(){
     <div class="cs" style="margin-top:8px">${temPlantao()?"Hoje é dia de "+(tipoDe(hoje())==="plantao"?"plantão":"folga")+" pelo ciclo do Control.":"Sem o ciclo do Control (entre com a conta abaixo), todo dia usa o plano da folga."}</div>
     <button class="b wide" data-act="editPlano" style="margin-top:10px">Editar o plano</button></section>`;
   // conta
+  const pc=protCtl();   // v1.51: o peso do Control (o pc saiu daqui na v1.40 e a tela Mais quebrava com a conta conectada)
   const ctlTxt=CTL&&CTL.settings?`Lido do Control: ${plan().length} refeições${pc.kg?", último peso "+fmtN(pc.kg,1)+" kg":""}.`:"Ainda sem dados do Control.";
   h+=`<section class="card"><h2>Conta e sincronização</h2>`;
   if(_sbLib!=="ok")h+=`<div class="cs">${_sbLib==="carregando"?"Carregando…":"Sem conexão com o servidor — os dados ficam neste aparelho."}</div>`;
