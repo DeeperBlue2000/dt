@@ -76,7 +76,7 @@ main{max-width:var(--w);margin:0 auto;padding:12px 12px 120px}
 .pill.ok{color:var(--green)}.pill.at{color:var(--amber)}.pill.nt{color:var(--s1)}
 .pill.ok::before,.pill.at::before,.pill.nt::before{content:"";width:6px;height:6px;border-radius:50%}
 .seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-sm);padding:3px;margin-bottom:12px}
-.seg button{flex:1;text-align:center;padding:8px 4px;border-radius:var(--r-in);font-size:var(--fs-2);color:var(--muted);background:none;border:0;min-height:38px}
+.seg button{flex:1;text-align:center;padding:8px 4px;border-radius:var(--r-in);font-size:var(--fs-2);color:var(--muted);background:none;border:0;min-height:44px}   /* CX-22 (v1.31): alvo de 44 px */
 .seg button[aria-pressed=true]{background:var(--panel-3);color:var(--txt)}
 .field{display:flex;flex-direction:column;gap:5px;margin:0 0 10px}
 .field label{font-size:var(--fs-2);color:var(--muted)}
@@ -130,6 +130,13 @@ main{max-width:var(--w);margin:0 auto;padding:12px 12px 120px}
 .sug .trs .mhd+.tr{border-top:0}
 .sumfoot{grid-column:1/-1;display:flex;justify-content:space-between;gap:10px;font-size:var(--fs-2);color:var(--muted);border-top:1px solid var(--line);padding-top:10px}
 .sumfoot b{color:var(--txt);font-family:'IBM Plex Mono',monospace;font-weight:500}
+/* CX-11 (v1.41): a refeição da vez no topo do Hoje */
+.card.meal,#fechaDia{scroll-margin-top:84px}.sumfoot .lnk{min-height:44px;margin:-12px 0}
+.agora .ah{display:flex;align-items:baseline;gap:8px}.agora .ah .k{font-size:var(--fs-1);color:var(--faint);text-transform:none}
+.agora .ah b{font-size:var(--fs-4)}.agora .ah .hr{color:var(--muted);font-family:'IBM Plex Mono',monospace;font-size:var(--fs-2)}
+.agora .d{font-size:var(--fs-3);margin:4px 0 8px}.agora .d small{display:block;color:var(--muted);font-family:'IBM Plex Mono',monospace;font-size:var(--fs-2)}
+.agora .pend{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center;font-size:var(--fs-2);color:var(--muted)}
+.agora .pend button{min-height:44px;padding:0 12px;border-radius:var(--r-pill);background:var(--panel-2);border:1px solid var(--line);color:var(--txt);font-size:var(--fs-2)}
 /* ---------- refeições ---------- */
 .meal .mh{display:flex;align-items:baseline;gap:8px}
 .meal .mh .nm{font-weight:600}
@@ -162,6 +169,7 @@ main{max-width:var(--w);margin:0 auto;padding:12px 12px 120px}
 .macts{display:flex;gap:4px 16px;flex-wrap:wrap;margin-top:4px}
 .done-day{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;min-height:56px}
 .done-day .ck{width:24px;height:24px;border-radius:7px;border:1.5px solid var(--faint);display:grid;place-items:center;flex:none}
+.done-day:disabled{opacity:.6}
 .done-day[aria-pressed=true] .ck{background:var(--green);border-color:var(--green);color:var(--on-act)}
 .done-day small{display:block;color:var(--muted);font-size:var(--fs-2)}
 /* ---------- camadas (busca, porção, editores, câmera) ---------- */
@@ -284,7 +292,7 @@ svg.ch{display:block;width:100%;height:auto}
 <nav class="tabbar" aria-label="Telas"><div class="in" id="tabbar"></div></nav>
 <div id="layers"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="verFooter" hidden>Dieta · v1.30</div>
+<div id="verFooter" hidden>Dieta · v1.50</div>
 
 <!-- TACO (NEPA-UNICAMP, 4ª ed.) — gerado por scripts/taco.mjs, não editar à mão -->
 <script type="application/json" id="taco">[
@@ -921,6 +929,36 @@ function dtPorcoes(f){
   (Array.isArray(f.porcoes)?f.porcoes:[]).forEach((p,i)=>{if(p&&+p.g>0&&String(p.nome||"").trim())out.push({id:p.id||"u"+i,nome:String(p.nome).trim(),g:+p.g});});
   return out;
 }
+// Porção de um registro antigo (CX-09, v1.31): se a medida do registro (src.pu) sumiu do cadastro ou mudou de
+// gramas, devolve uma medida "do registro" com os gramas de então, para abrir e salvar sem virar 1 g.
+// → {pors, por, q}; sem src, null (quem chama usa a regra de sempre).
+function dtPorHist(pors,src){
+  if(!src||!(+src.q>0))return null;
+  const q=+src.q,g=+src.g,p=pors.find(x=>x.id===src.pu);
+  if(p&&(p.id==="g"||!(g>0)||Math.abs(p.g*q-g)<=0.5))return {pors,por:p,q};
+  if(!(g>0))return {pors,por:pors[0],q:pors[0].id==="g"?q:1};
+  if(src.pu==="g"||src.u==="g")return {pors,por:pors.find(x=>x.id==="g")||pors[0],q:g};
+  const h={id:"hist",nome:String(src.u||"porção"),g:g/q,hist:true};   // o nome fica o do registro (it.u não muda); a tela marca "do registro"
+  return {pors:[...pors.filter(x=>x.id!=="hist"),h],por:h,q};
+}
+// CX-13 (v1.41): proteína por refeição em vários dias, agrupada pelo NOME que a refeição tinha no plano de cada dia
+// (no plantão a R5 pode ser a "Ceia" e na folga a "Tigela"). dias: [{plano:[{R,nome}], p:{R: g}}], o primeiro dia
+// define a ordem. → [{nome, v (média dos dias com registro), n (dias com registro), de (dias em que estava no plano)}]
+function dtProtRefeicoes(dias){
+  const g=new Map(),ad=(nome)=>{const k=dtNorm(nome);if(!g.has(k))g.set(k,{nome,vs:[],de:0});return g.get(k);};
+  for(const d of Array.isArray(dias)?dias:[]){
+    const pl=Array.isArray(d&&d.plano)?d.plano:[],P=(d&&d.p)||{};
+    const nomeDe=R=>{const m=pl.find(x=>x.R===R);return m&&String(m.nome||"").trim()?String(m.nome).trim():"Refeição "+String(R).slice(1);};
+    pl.forEach(m=>{ad(nomeDe(m.R)).de++;});
+    Object.keys(P).forEach(R=>{ad(nomeDe(R)).vs.push(+P[R]||0);});
+  }
+  return [...g.values()].map(x=>({nome:x.nome,v:dtMean(x.vs),n:x.vs.length,de:x.de}));
+}
+// dias marcados como completos sem nenhum registro vivo (CX-10, v1.31): voltam a abertos a cada gravação
+function dtDiasVazios(dias,log){
+  const com=new Set();Object.values(log||{}).forEach(e=>{if(e&&!e.off&&e.dia)com.add(e.dia);});
+  return Object.values(dias||{}).filter(d=>d&&!d.off&&d.completo&&d.id&&!com.has(d.id)).map(d=>d.id);
+}
 // item registrável (o que vai para o registro, um prato ou uma opção de cardápio): macros calculados e congelados
 function dtItem(f,por,q){
   const P=por||{id:"g",g:1},qq=+q||0,g=P.id==="g"?qq:qq*P.g,m=dtMac(f.por100,g);
@@ -1406,7 +1444,7 @@ function dtPropostaLim(prop,atual,rule){
 // DIETA — registro de refeições. Grava só na tabela dieta_data; lê a control_data (select).
 // Chaves próprias: dieta_* (localStorage) e caches dieta-* (mesma origem do Control, Tracker e Painel).
 // ============================================================
-const APP_VERSION="1.30";
+const APP_VERSION="1.50";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtN=(v,d=0)=>v==null||!isFinite(v)?"—":Number(v).toLocaleString("pt-BR",{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -1433,18 +1471,28 @@ const svg=(k,c="ico")=>`<svg class="${c}" viewBox="0 0 24 24" fill="none" stroke
 
 // ---------------- toast ----------------
 let _tT=null;
-function toast(msg,acts){
+let _lsFalha=false;   // CX-08 (v1.31): a última gravação no aparelho falhou; nenhum aviso de sucesso cobre o de falha
+function toast(msg,acts,falha){
+  if(_lsFalha&&!falha){avisoFalha();return;}
   const t=$("#toast");t.innerHTML="";const sp=document.createElement("span");sp.textContent=msg;t.appendChild(sp);
   const list=typeof acts==="function"?[["Desfazer",acts]]:(acts||[]);
   list.forEach(([lb,fn])=>{const b=document.createElement("button");b.type="button";b.textContent=lb;b.onclick=()=>{t.classList.remove("on");fn();};t.appendChild(b);});
-  t.classList.add("on");clearTimeout(_tT);_tT=setTimeout(()=>t.classList.remove("on"),list.length?6000:1800);
+  t.classList.add("on");clearTimeout(_tT);if(!falha)_tT=setTimeout(()=>t.classList.remove("on"),list.length?6000:1800);
 }
+function avisoFalha(){
+  toast("Não gravou neste aparelho (memória cheia). O registro está só nesta tela até gravar.",
+    [["Tentar de novo",()=>{if(save())toast("Gravado neste aparelho");}],["Exportar",()=>{exportarBackup();avisoFalha();}]],true);
+}
+window.addEventListener("beforeunload",e=>{if(_lsFalha){e.preventDefault();e.returnValue="";}});
 
 // ---------------- documento (fonte de verdade local) ----------------
 let DOC=dtDocNorm(lsGet("dieta_doc",null)),DOCV=0;
 let CTL=lsGet("dieta_ctl",null);          // retrato do Control: {ts, settings, training, bio, glp1} (training desde a v1.14: o ciclo, para folga/plantão)
 let _pushT=null;
-function save(){pushAgendaAtual();DOC._syncTs=Date.now();DOCV++;if(!lsSet("dieta_doc",DOC))toast("Memória do aparelho cheia — exporte os dados em Mais");lsSet("dieta_pend",true);clearTimeout(_pushT);_pushT=setTimeout(docSync,1500);}
+function save(){pushAgendaAtual();
+  dtDiasVazios(DOC.dias,DOC.log).forEach(d=>put("dias",{id:d,completo:false}));   // CX-10 (v1.31): dia sem registro não fica "completo"
+  DOC._syncTs=Date.now();DOCV++;const ok=lsSet("dieta_doc",DOC),era=_lsFalha;_lsFalha=!ok;lsSet("dieta_pend",true);clearTimeout(_pushT);_pushT=setTimeout(docSync,1500);
+  if(!ok){avisoFalha();renderSub();}else if(era)renderSub();return ok;}
 function put(col,rec){rec.em=Date.now();DOC[col][rec.id]=rec;return rec;}
 function drop(col,id){if(DOC[col][id])DOC[col][id]={id,off:true,em:Date.now()};}
 const live=col=>Object.values(DOC[col]).filter(r=>r&&!r.off);
@@ -1538,7 +1586,7 @@ const planoTem2=()=>!!dtPlanoNorm(DOC.plano).plantao;   // plantão com lista pr
 const protCtl=()=>dtProtGoal(CTL&&CTL.settings,CTL&&CTL.bio);
 // v1.02: dia passado usa a meta que valia nele (dtMetasEm, pelo histórico); hoje e adiante, as metas atuais
 function goals(d){const pc=protCtl(),M=d&&d<hoje()?dtMetasEm(DOC.hist,DOC.metas,d):DOC.metas,v=x=>+x>0?+x:null;
-  return {kcal:v(M.kcal),p:v(M.p)??pc.g,c:v(M.c),l:v(M.l),pulseG:pc.pulseG,pDoCtl:!v(M.p)&&pc.g!=null};}
+  return {kcal:v(M.kcal),p:v(M.p),c:v(M.c),l:v(M.l),pulseG:pc.pulseG};}   // CX-24 (v1.40): a proteína é só a daqui (o Control e o Painel leem esta)
 const mealName=R=>{const m=plan().find(x=>x.R===R);return m?m.nome:"Refeição "+String(R).slice(1);};
 const dayEntries=(d,R)=>(byDay().get(d)||[]).filter(e=>R==null||e.R===R);
 let dia=hoje();
@@ -1613,24 +1661,42 @@ function nomeHtml(n){const t=nomeLimpo(n),i=t.indexOf(",");return i<0?esc(t):`${
 function itemsList(es,act){
   return es.map(e=>`<button type="button" class="ent tb" data-act="${act}" data-id="${esc(e.id)}"><span class="n">${nomeHtml(e.nome)}</span><span class="mg"><small>${esc(dtQtdTxt(e))}</small>${macCells(e,fibDe(e))}</span></button>`).join("");
 }
+// CX-11 (v1.41): cartão no topo do Hoje com a refeição da vez (a próxima sem registro a partir do horário; em outro dia,
+// a primeira sem registro): a 1ª opção escolhida do cardápio abre a conferência em um toque ("Comi esta"); sem cardápio,
+// "o de sempre" ou a busca. Embaixo, as outras refeições sem registro, pelo nome, levam até a seção.
+function agoraCard(P,prox){
+  if(!prox)return "";const m=P.find(x=>x.R===prox);if(!m)return "";
+  const R=m.R,ops=cardapioDe(R),sel=ops.find(o=>o.id===selOpt[dia+"|"+R])||ops[0],faltam=P.filter(x=>x.R!==R&&!dayEntries(dia,x.R).length);
+  const k=dia===hoje()?"Agora":"Falta registrar";let corpo,btn;
+  if(sel){const its=optItens(R,sel),t=dtSum(its);corpo=`<div class="d">${esc(sel.nome)}${ops.length>1?` <span class="muted">· ${ops.length} opções</span>`:""}<small>${fmtN(t.kcal)} kcal · ${fmtG(t.p)} g P · ${fmtG(t.c)} g C · ${fmtG(t.l)} g G</small></div>`;
+    btn=`<button class="b pri" data-act="comiOpt" data-r="${R}" data-id="${esc(sel.id)}">Comi esta</button>`;}
+  else{const u=dtUsual(byDay(),R,dia);if(u){const t=dtSum(u.itens);corpo=`<div class="d">O de sempre<small>${fmtN(t.kcal)} kcal · ${fmtG(t.p)} g P</small></div>`;btn=`<button class="b pri" data-act="comiUsual" data-r="${R}">Comi isso</button>`;}
+    else{corpo=`<div class="d muted">Sem cardápio para esta refeição.</div>`;btn=`<button class="b pri" data-act="add" data-r="${R}">Adicionar</button>`;}}
+  return `<section class="card agora" aria-label="${esc(k)}: ${esc(m.nome)}"><div class="ah"><span class="k">${k}</span><b>${esc(m.nome)}</b><span class="hr">${esc(m.hora||"")}</span></div>${corpo}
+    <div class="btns">${btn}<button class="b" data-act="irRef" data-r="${R}">Ver opções e itens</button></div>
+    ${faltam.length?`<div class="pend"><span>Sem registro:</span>${faltam.map(x=>`<button type="button" data-act="irRef" data-r="${x.R}">${esc(x.nome)}</button>`).join("")}</div>`:""}</section>`;
+}
 function vHoje(){
   const P=plan(),G=goals(dia),es=dayEntries(dia),T=dtSum(es);
   const Rs=P.map(m=>m.R);es.forEach(e=>{if(!Rs.includes(e.R))Rs.push(e.R);});
   const pulsos=Rs.filter(R=>dtSum(dayEntries(dia,R)).p>=G.pulseG).length;
   const RT=ritmoHoje(P),FS=dtFS(es,foodById),FR=DT_FS_REF;
   const fibTxt=` / ${fmtN(FR.fibMin)}–${fmtN(FR.fibMax)} g${FS.semFib?` <span class="nq">· ${FS.semFib} sem dado</span>`:""}`;
+  const temReg=es.length>0,comp=temReg&&!!(DOC.dias[dia]&&!DOC.dias[dia].off&&DOC.dias[dia].completo);   // CX-10 (v1.31): dia vazio não se fecha
   let h=`<section class="card sum" aria-label="Resumo do dia">
     <div class="ring">${ringSvg(G.kcal?T.kcal/G.kcal:0)}<div class="in">${G.kcal?`<small>${T.kcal>G.kcal?"acima":"faltam"}</small><b>${fmtN(Math.abs(G.kcal-T.kcal))}</b><small>kcal</small>`:`<small>comido</small><b>${fmtN(T.kcal)}</b><small>kcal</small>`}</div></div>
     <div class="mac">${macRow("Proteína",T.p,G.p,"var(--mp)",RT&&RT.p)}${macRow("Carboidrato",T.c,G.c,"var(--mc)",RT&&RT.c)}${macRow("Gordura",T.l,G.l,"var(--ml)",RT&&RT.l)}${macRow("Fibra",FS.fib,FR.fibMin,"var(--s3)",RT&&RT.fib,fibTxt)}</div>
     <div class="sumfoot"><span>${G.kcal?`Comido <b>${fmtN(T.kcal)}</b> de <b>${fmtN(G.kcal)}</b>`:dia<hoje()?`<span class="muted">Sem meta de calorias neste dia</span>`:`<button class="lnk" data-act="goMetas">Definir meta de calorias</button>`}</span><span>Refeições ≥ ${fmtN(G.pulseG)} g P <b>${pulsos}</b>/${P.length}</span></div>
+    <div class="sumfoot" style="border-top:0;padding-top:0"><span>${comp?`Dia <b style="font-family:inherit">fechado</b> · entra na meta adaptativa`:temReg?"Dia aberto":"Nada registrado"}</span>${temReg&&!comp?`<button class="lnk" data-act="completo">Fechar o dia</button>`:comp?`<button class="lnk" data-act="completo">Reabrir</button>`:""}</div>
   </section>`;
   const ontem=dtAddDays(dia,-1);
   // só a próxima refeição sem registro leva o botão azul; as outras ficam discretas
   const iA=dia===hoje()?Math.max(0,P.findIndex(m=>m.R===curMeal())):0,prox=(P.slice(iA).find(m=>!dayEntries(dia,m.R).length)||{}).R;
+  h+=agoraCard(P,prox);   // CX-11 (v1.41): a refeição da vez em um toque, e as que faltam pelo nome
   Rs.forEach(R=>{const bp=R===prox?"b pri":"b";
     const m=P.find(x=>x.R===R)||{R,nome:"Refeição "+R.slice(1),hora:"",prot:null},me=dayEntries(dia,R),t=dtSum(me);
     const metaP=m.prot;
-    h+=`<section class="card meal" aria-label="${esc(m.nome)}"><div class="mh"><span class="nm">${esc(m.nome)}</span><span class="hr">${esc(m.hora)}</span><span class="sp"></span>`;
+    h+=`<section class="card meal" id="ref-${esc(R)}" aria-label="${esc(m.nome)}"><div class="mh"><span class="nm">${esc(m.nome)}</span><span class="hr">${esc(m.hora)}</span><span class="sp"></span>`;
     if(me.length)h+=`<span class="tot${t.p>=G.pulseG?" ok":""}">${fmtN(t.kcal)} kcal · <span class="pk">${fmtG(t.p)} g P</span></span></div><div class="items">${macHead()}${itemsList(me,"ent")}${macTotal(t,me,t.p>=G.pulseG)}</div>
       <div class="macts"><button class="lnk" data-act="add" data-r="${R}">${svg("mais1")}Adicionar</button><button class="lnk dn" data-act="moveRef" data-r="${R}">Mover ou copiar</button>${me.length>1?`<button class="lnk dn" data-act="salvaPrato" data-r="${R}">Salvar como prato</button>`:""}</div>`;
     else{
@@ -1658,8 +1724,7 @@ function vHoje(){
     }
     h+=`</section>`;
   });
-  const comp=!!(DOC.dias[dia]&&!DOC.dias[dia].off&&DOC.dias[dia].completo);
-  h+=`<button type="button" class="done-day" data-act="completo" aria-pressed="${comp}"><span class="ck">${comp?svg("ok"):""}</span><span>Registrei tudo deste dia<small>Só os dias completos entram na meta adaptativa</small></span></button>`;
+  h+=`<button type="button" class="done-day" id="fechaDia" data-act="completo" aria-pressed="${comp}"${temReg?"":" disabled"}><span class="ck">${comp?svg("ok"):""}</span><span>Registrei tudo deste dia<small>${temReg?"Só os dias completos entram na meta adaptativa":"Registre ao menos um alimento para fechar o dia"}</small></span></button>`;
   if(dia===hoje()&&!es.length&&dayEntries(ontem).length)h+=`<p style="text-align:center"><button class="lnk" data-act="copiaDia">Copiar o dia de ontem inteiro</button></p>`;
   return h;
 }
@@ -1717,12 +1782,14 @@ function openAdd(R,opt){
   const el=openLayer(`<div class="lh"><button class="ib gh" data-act="back" aria-label="Voltar">${svg("esq")}</button><div style="flex:1;min-width:0"><div class="t">${o.picker?"Escolher item":esc(mealName(R))}</div><div class="s" id="addSub"></div></div>
       ${o.picker?"":`<button class="ib" data-act="scan" data-r="${R}" aria-label="Ler código de barras">${svg("bar")}</button>`}</div>
     <div class="lb"><div class="search">${svg("busca")}<input id="addQ" type="search" placeholder="Buscar alimento ou prato" autocomplete="off" enterkeyhint="search" aria-label="Buscar alimento"><button class="ib gh" data-act="limpaQ" aria-label="Limpar busca" hidden id="addX">${svg("x")}</button></div>
+    <div id="rascBox" hidden></div>
     ${o.picker?"":`<button class="b wide" id="loteOn" data-act="loteOn" style="margin-bottom:8px">${svg("mais1")}Montar refeição com vários itens</button>`}
     <div class="seg" id="addSeg" role="group" aria-label="Lista">${[["rec","Recentes"],["fav","Favoritos"],["pratos","Pratos"],["meus","Meus"]].map(([k,n])=>`<button type="button" data-seg="${k}" aria-pressed="${k==="rec"}">${n}</button>`).join("")}</div>
     <div id="addRes"></div>
     <div class="btns" style="margin-top:14px"><button class="b" data-act="novoItem">${svg("mais1")}Criar item</button>${o.picker?"":`<button class="b" data-act="scan" data-r="${R}">${svg("bar")}Código de barras</button>`}</div></div>
     <div class="lote" id="lote" hidden></div>`,{onClose:()=>{ADD=null;}});
   el.querySelector(".wrapL").classList.add("comLote");   // o painel do lote fica no pé da tela mesmo com poucos resultados
+  renderRasc();
   el.querySelector("#lote").addEventListener("change",e=>{const i=e.target.dataset.li;if(i==null||!ADD||!ADD.lote||!ADD.lote[+i])return;const g=num(e.target.value);
     if(!(g>0)){e.target.value=inV(dtR1(ADD.lote[+i].g));return toast("Gramas acima de zero");}ADD.lote[+i]={...ajustaItem(ADD.lote[+i],g),k:ADD.lote[+i].k};renderLote();});
   const inp=el.querySelector("#addQ");
@@ -1737,17 +1804,32 @@ function openAdd(R,opt){
 const ctxAdd=()=>ADD&&ADD.picker?{picker:ADD.picker,R:ADD.R}:ADD&&ADD.lote?{picker:loteAdd,pickLabel:"Pôr na lista",R:ADD.R}:{R:ADD?ADD.R:curMeal(),dia:ADD?ADD.dia:dia};
 function itemPadrao(f){const ul=f.ultima&&dtPorcoes(f).find(p=>p.id===f.ultima.pu);return ul?dtItem(f,ul,f.ultima.q):dtItem(f,{id:"g",g:1},100);}
 function loteAdd(it){if(!ADD||!ADD.lote)return;ADD.lote.push({...dtTpl(it),k:uid()});renderLote();}
+// CX-14 (v1.41): rascunho da lista por data e refeição, só neste aparelho (dieta_rasc). Sair, cancelar ou fechar a busca
+// não perde a lista: ao voltar à mesma data e refeição o app oferece continuar ou descartar. O rascunho nunca conta como
+// ingerido (fica fora do DOC); registrar apaga. Rascunhos com mais de 3 dias somem.
+const RASC_KEY="dieta_rasc";
+function rascTodos(){const o=lsGet(RASC_KEY,{}),lim=Date.now()-3*864e5,r={};Object.entries(o&&typeof o==="object"?o:{}).forEach(([k,v])=>{if(v&&Array.isArray(v.itens)&&v.itens.length&&+v.em>lim)r[k]=v;});return r;}
+const rascGet=(d,R)=>rascTodos()[d+"|"+R]||null;
+function rascSet(d,R,itens){const o=rascTodos(),k=d+"|"+R;if(itens&&itens.length)o[k]={dia:d,R,itens:itens.map(({k,...it})=>it),em:Date.now()};else delete o[k];lsSet(RASC_KEY,o);}
+function renderRasc(){
+  const el=document.getElementById("rascBox");if(!el||!ADD)return;const r=!ADD.lote&&!ADD.picker?rascGet(ADD.dia,ADD.R):null;
+  if(!r){el.innerHTML="";el.hidden=true;return;}const t=dtSum(r.itens);el.hidden=false;
+  el.innerHTML=`<div class="note at" style="margin-bottom:8px"><b>Lista em andamento</b> · ${r.itens.length} ${r.itens.length>1?"itens":"item"} · ${fmtN(t.kcal)} kcal · P ${fmtG(t.p)} g <span class="muted">(${esc(pnAgoDt(r.em))}; ainda não registrada)</span>
+    <div class="btns" style="margin-top:8px"><button type="button" class="b" data-act="rascDesc">Descartar</button><button type="button" class="b pri" data-act="rascCont">Continuar a lista</button></div></div>`;
+}
+const pnAgoDt=ms=>{const m=Math.round((Date.now()-ms)/60000);return m<1?"agora":m<60?"há "+m+" min":m<1440?"há "+Math.round(m/60)+" h":"há "+Math.round(m/1440)+" dia(s)";};
 function renderLote(){
   const el=document.getElementById("lote"),tg=document.getElementById("loteOn");if(!el||!ADD)return;
   if(tg)tg.hidden=!!ADD.lote;
+  renderRasc();
   if(!ADD.lote){el.hidden=true;el.innerHTML="";return;}
-  const L=ADD.lote,t=dtSum(L);el.hidden=false;
+  const L=ADD.lote,t=dtSum(L);el.hidden=false;if(!ADD.picker&&L.length)rascSet(ADD.dia,ADD.R,L);   // CX-14: guarda a cada mudança
   el.innerHTML=`<div class="lote-h"><b>Montando ${esc(mealName(ADD.R))}</b><span class="mono">${L.length?fmtN(t.kcal)+" kcal · P "+fmtG(t.p)+" · C "+fmtG(t.c)+" · G "+fmtG(t.l):""}</span></div>
     ${L.length?`<div class="lote-l">${L.map((it,i)=>`<div class="lote-i"><span class="tx">${nomeHtml(it.nome)}<small>${fmtN(it.kcal)} kcal · ${fmtG(it.p)} g P${it.pu&&it.pu!=="g"?" · "+esc(dtQtdTxt(it)):""}</small></span>
       <input inputmode="decimal" autocomplete="off" aria-label="Gramas de ${esc(it.nome)}" data-li="${i}" value="${inV(dtR1(it.g))}"><span class="u">g</span>
       <button type="button" class="ib gh" data-act="loteX" data-i="${i}" aria-label="Tirar ${esc(it.nome)}">${svg("x")}</button></div>`).join("")}</div>`
       :`<p class="cs" style="margin:4px 0 8px">Toque nos alimentos da busca para juntar aqui.</p>`}
-    <div class="btns"><button type="button" class="b" data-act="loteFim">Cancelar</button><button type="button" class="b pri" data-act="loteReg"${L.length?"":" disabled"}>Registrar${L.length?" "+L.length+(L.length>1?" itens":" item"):""}</button></div>`;
+    <div class="btns"><button type="button" class="b" data-act="loteFim">Sair da lista</button><button type="button" class="b pri" data-act="loteReg"${L.length?"":" disabled"}>Registrar${L.length?" "+L.length+(L.length>1?" itens":" item"):""}</button></div>`;
 }
 function refreshAddHead(){
   if(!ADD||ADD.picker)return;const s=document.getElementById("addSub");if(!s)return;
@@ -1833,9 +1915,11 @@ function saveOff(o){
 // ctx: {R, dia, entry (editar registro), picker (devolve o item), tpl (item do editor)}
 function openPorcao(f,ctx){
   if(!f){toast("Item não encontrado");return;}
-  const c=ctx||{},pors=dtPorcoes(f),src=c.entry||c.tpl;
+  const c=ctx||{},src=c.entry||c.tpl;let pors=dtPorcoes(f);
   let por=pors.find(p=>p.id===(src?src.pu:f.ultima&&f.ultima.pu))||pors.find(p=>p.id!=="g")||pors[0];
   let q=src?src.q:f.ultima&&f.ultima.pu===por.id?f.ultima.q:por.id==="g"?100:1;
+  const ph=dtPorHist(pors,src);if(ph){pors=ph.pors;por=ph.por;q=ph.q;}   // CX-09 (v1.31): medida removida ou redefinida mantém os gramas do registro
+  let mexeu=false;   // abrir e salvar um registro sem mexer não recalcula (preserva gramas e nutrientes congelados)
   const meta=DOC.foods[f.id];const fav=!!(meta&&!meta.off&&meta.fav);
   const destino=c.pickLabel||(c.picker?"Usar":c.entry?"Salvar":"Adicionar · "+mealName(c.R));
   const el=openLayer(`<div style="display:flex;align-items:center;gap:8px"><h3>${nomeHtml(f.nome)}${f.marca?` <span class="muted" style="font-weight:400">· ${esc(f.marca)}</span>`:""}</h3>${srcTag(f)}</div>
@@ -1847,8 +1931,8 @@ function openPorcao(f,ctx){
   const inp=el.querySelector("#pq");
   const draw=(skipInp)=>{
     if(!skipInp)inp.value=inV(dtR2(q));
-    el.querySelector("#pu").textContent=por.id==="g"?"g":por.nome+(por.g?" ("+fmtN(por.g)+" g)":"");
-    el.querySelector("#pp").innerHTML=pors.map(p=>`<button type="button" data-pu="${esc(p.id)}" aria-pressed="${p.id===por.id}">${esc(p.id==="g"?"gramas":p.nome+" · "+fmtN(p.g)+" g")}</button>`).join("");
+    el.querySelector("#pu").textContent=por.id==="g"?"g":por.nome+(por.g?" ("+fmtN(por.g)+" g"+(por.hist?", do registro":"")+")":"");
+    el.querySelector("#pp").innerHTML=pors.map(p=>`<button type="button" data-pu="${esc(p.id)}" aria-pressed="${p.id===por.id}">${esc(p.id==="g"?"gramas":p.nome+" · "+fmtN(p.g)+" g"+(p.hist?" (do registro)":""))}</button>`).join("");
     const it=dtItem(f,por,q||0);
     el.querySelector("#pm").innerHTML=`<div><b>${fmtN(it.kcal)}</b><small>kcal</small></div><div><b style="color:var(--mp)">${fmtG(it.p)}</b><small>prot g</small></div><div><b style="color:var(--mc)">${fmtG(it.c)}</b><small>carb g</small></div><div><b style="color:var(--ml)">${fmtG(it.l)}</b><small>gord g</small></div>`;
     let nt="= "+fmtN(it.g)+" g";
@@ -1857,19 +1941,20 @@ function openPorcao(f,ctx){
     el.querySelector("#pn").textContent=nt;
     el.querySelector("#pok").disabled=!(q>0);
   };
-  inp.addEventListener("input",()=>{const v=num(inp.value);q=v==null?0:v;draw(true);});
+  inp.addEventListener("input",()=>{const v=num(inp.value);q=v==null?0:v;mexeu=true;draw(true);});
   inp.addEventListener("keydown",e=>{if(e.key==="Enter"){inp.blur();}});
   inp.addEventListener("focus",()=>inp.select());
-  el.querySelectorAll(".stp").forEach(b=>b.onclick=()=>{const s=+b.dataset.st,step=por.id==="g"?(q>=100?10:5):0.5;q=Math.max(0,dtR2((q||0)+s*step));draw();});
+  el.querySelectorAll(".stp").forEach(b=>b.onclick=()=>{const s=+b.dataset.st,step=por.id==="g"?(q>=100?10:5):0.5;q=Math.max(0,dtR2((q||0)+s*step));mexeu=true;draw();});
   el.querySelector("#pp").addEventListener("click",e=>{const b=e.target.closest("[data-pu]");if(!b)return;const np=pors.find(p=>p.id===b.dataset.pu);if(!np||np.id===por.id)return;
-    const g=por.id==="g"?q:q*por.g;por=np;q=por.id==="g"?dtR1(g):dtR2(g/por.g);draw();});   // v1.14: mantém os gramas (antes arredondava para 0,5 medida: 10 g de pão viravam 25 g)
+    const g=por.id==="g"?q:q*por.g;por=np;q=por.id==="g"?dtR1(g):dtR2(g/por.g);mexeu=true;draw();});   // v1.14: mantém os gramas (antes arredondava para 0,5 medida: 10 g de pão viravam 25 g)
   const fb=el.querySelector("#pfav");if(fb)fb.onclick=()=>{const m=DOC.foods[f.id],v=!(m&&!m.off&&m.fav);setFoodMeta(f.id,{fav:v});save();fb.setAttribute("aria-pressed",v);toast(v?"Nos favoritos":"Fora dos favoritos");if(ADD)renderAddRes();};
   const ed=el.querySelector("#ped");if(ed)ed.onclick=()=>back(()=>openItem(f,{then:nf=>openPorcao(nf,c)}));
   const dl=el.querySelector("#pdel");if(dl)dl.onclick=()=>back(()=>removeEntry(c.entry.id));
   el.querySelector("#pok").onclick=()=>{
     if(!(q>0))return;const it=dtItem(f,por,q);
     if(c.picker){const n=ADD&&ADD.picker===c.picker?2:1;backTo(LAYERS.length-n,()=>c.picker(it));return;}
-    if(c.entry){const e=DOC.log[c.entry.id];if(e&&!e.off){put("log",{...e,...it});setFoodMeta(f.id,{ultima:{q:it.q,pu:it.pu}});save();render();}back();return;}
+    if(c.entry){const e=DOC.log[c.entry.id];if(!mexeu){back();return;}   // CX-09: sem mudança, o registro fica como estava
+      if(e&&!e.off){put("log",{...e,...it});if(!por.hist)setFoodMeta(f.id,{ultima:{q:it.q,pu:it.pu}});save();render();}back();return;}
     back(()=>{addEntries(c.R,[it],c.dia);if(ADD&&ADD.q){const i=document.getElementById("addQ");if(i){i.value="";ADD.q="";document.getElementById("addX").hidden=true;renderAddRes();}}});
   };
   draw();
@@ -2251,8 +2336,9 @@ function vSemana(){
   h+=`<section class="card"><h2>Ingestão</h2><div class="cs">kcal por dia · 4 semanas</div><div class="lg"><span><i class="blk" style="background:var(--s1)"></i>dia completo</span><span><i class="blk" style="background:#3a4250"></i>incompleto</span>${G.kcal?`<span><i style="background:var(--faint)"></i>meta</span>`:""}${gst.ok?`<span><i style="background:var(--s3)"></i>gasto estimado</span>`:""}</div>${chartIng(dias,ing,d=>goals(d).kcal,gst.ok?gst.gasto:null)}</section>`;
   h+=cardFS(ate,ing);
   if(pes.length)h+=`<section class="card"><h2>Peso</h2><div class="cs">do Control · 8 semanas · pontos = pesagens, linha = tendência</div>${chartPeso(pes,ate)}</section>`;
-  const P=plan(),med=P.map(m=>{const vs=[];for(let i=0;i<7;i++){const es=dayEntries(dtAddDays(ate,-i),m.R);if(es.length)vs.push(dtSum(es).p);}return {m,v:vs.length?dtMean(vs):null,n:vs.length};});
-  h+=`<section class="card"><h2>Proteína por refeição</h2><div class="cs">média dos dias em que a refeição teve registro, nos últimos 7 · embaixo, em quantos dias ela teve · linha = ${fmtN(G.pulseG)} g</div>${chartProt(med,G.pulseG)}</section>`;
+  // CX-13 (v1.41): cada dia com o plano dele (folga ou plantão); refeições com nomes diferentes ficam separadas
+  const med=dtProtRefeicoes(Array.from({length:7},(_,i)=>{const d=dtAddDays(ate,-i),p={};dayEntries(d).forEach(e=>{p[e.R]=(p[e.R]||0)+(+e.p||0);});return {plano:plan(d),p};}));
+  h+=`<section class="card"><h2>Proteína por refeição</h2><div class="cs">média dos dias em que a refeição teve registro, nos últimos 7 · embaixo, em quantos dias ela teve de quantos estava no plano (folga e plantão separados pelo nome) · linha = ${fmtN(G.pulseG)} g</div>${chartProt(med,G.pulseG)}</section>`;
   return h;
 }
 // fibra e sódio (F6·O1): média dos dias completos dos últimos 7 e as barras de 14 dias
@@ -2323,21 +2409,23 @@ function chartProt(med,pulso){
   [0,0.5,1].forEach(f=>{const v=hi*f,y=Y(v);s+=`<line x1="${pl}" x2="${W-pr}" y1="${y}" y2="${y}" stroke="#2E343D"/>`+yLab(pl-6,y+3,fmtN(v));});
   s+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(pulso)}" y2="${Y(pulso)}" stroke="#A3ABB6" stroke-dasharray="4 3"/>`;
   med.forEach((x,i)=>{const cx=pl+i*bw+bw*.2;if(x.v!=null){s+=`<rect x="${cx.toFixed(1)}" y="${Y(x.v).toFixed(1)}" width="${(bw*.6).toFixed(1)}" height="${(Y(0)-Y(x.v)).toFixed(1)}" rx="3" fill="${x.v>=pulso?"var(--s1)":"#3a4250"}"/><text x="${(cx+bw*.3).toFixed(1)}" y="${(Y(x.v)-4).toFixed(1)}" text-anchor="middle" fill="#A3ABB6" font-size="10" font-family="IBM Plex Mono">${fmtN(x.v)}</text>`;}
-    s+=`<text x="${(cx+bw*.3).toFixed(1)}" y="${H-17}" text-anchor="middle" fill="#6B7380" font-size="10">${esc(x.m.nome.slice(0,6))}</text><text x="${(cx+bw*.3).toFixed(1)}" y="${H-4}" text-anchor="middle" fill="${x.n<4?"var(--amber)":"#6B7380"}" font-size="10" font-family="IBM Plex Mono">${x.n}/7</text>`;});   // v1.20 (F9·Q14): n de dias
+    s+=`<text x="${(cx+bw*.3).toFixed(1)}" y="${H-17}" text-anchor="middle" fill="#6B7380" font-size="10">${esc(x.nome.slice(0,6))}</text><text x="${(cx+bw*.3).toFixed(1)}" y="${H-4}" text-anchor="middle" fill="${x.n<Math.min(4,x.de||7)?"var(--amber)":"#6B7380"}" font-size="10" font-family="IBM Plex Mono">${x.n}/${x.de||x.n}</text>`;});   // v1.20 (F9·Q14) · CX-13: n de dias / dias no plano
   return s+`</svg>`;
 }
 
 // ---------------- tela Mais ----------------
+let _mModo=null;   // CX-12 (v1.31): modo escolhido e ainda não salvo (vale ao tocar "Salvar metas", junto com os números)
 function vMais(){
-  const M=DOC.metas,pc=protCtl();
-  let h=`<section class="card" id="metas"><h2>Metas do dia</h2><div class="cs">${M.modo==="adaptativa"?"A meta de calorias muda só quando você aceita a proposta do check-in (aba Semana).":"Você define; o app só mede."}</div>
-    <div class="seg" id="mModo" role="group" aria-label="Modo"><button type="button" data-m="fixa" aria-pressed="${M.modo!=="adaptativa"}">Fixa</button><button type="button" data-m="adaptativa" aria-pressed="${M.modo==="adaptativa"}">Adaptativa</button></div>
+  const M=DOC.metas,modo=_mModo||M.modo;
+  let h=`<section class="card" id="metas"><h2>Metas do dia</h2><div class="cs">${modo==="adaptativa"?"A meta de calorias muda só quando você aceita a proposta do check-in (aba Semana).":"Você define; o app só mede."}</div>
+    <div class="seg" id="mModo" role="group" aria-label="Modo"><button type="button" data-m="fixa" aria-pressed="${modo!=="adaptativa"}">Fixa</button><button type="button" data-m="adaptativa" aria-pressed="${modo==="adaptativa"}">Adaptativa</button></div>
+    ${modo!==M.modo?`<div class="note at">O modo ${modo==="adaptativa"?"adaptativo":"fixo"} passa a valer ao tocar “Salvar metas”.</div>`:""}
     <div class="row2"><div class="field"><label for="mK">Calorias (kcal)</label><input id="mK" inputmode="numeric" value="${inV(M.kcal)}"></div>
-    <div class="field"><label for="mP">Proteína (g)</label><input id="mP" inputmode="numeric" value="${inV(M.p)}" placeholder="${pc.g?fmtN(pc.g)+" (Control)":""}"></div>
+    <div class="field"><label for="mP">Proteína (g)</label><input id="mP" inputmode="numeric" value="${inV(M.p)}" placeholder="g por dia"></div>
     <div class="field"><label for="mC">Carboidrato (g)</label><input id="mC" inputmode="numeric" value="${inV(M.c)}"></div>
     <div class="field"><label for="mL">Gordura (g)</label><input id="mL" inputmode="numeric" value="${inV(M.l)}"></div></div>
-    ${M.modo==="adaptativa"?`<div class="field"><label for="mR">Ritmo desejado do peso</label><select id="mR">${[-1,-0.75,-0.5,-0.25,0,0.25,0.5].map(r=>`<option value="${r}"${+M.ritmo===r?" selected":""}>${r>0?"+":""}${fmtN(r,2)} % do peso por semana${r===0?" (manter)":""}</option>`).join("")}</select></div>`:""}
-    <div class="note">${pc.g?`Proteína do Control: ${fmtN(pc.perKg,1)} g/kg × ${fmtN(pc.kg,1)} kg = <b>${fmtN(pc.g)} g</b>. Deixe o campo vazio para seguir o Control.`:"Sem a proteína do Control (entre com a conta abaixo) — digite a meta."}</div>
+    ${modo==="adaptativa"?`<div class="field"><label for="mR">Ritmo desejado do peso</label><select id="mR">${[-1,-0.75,-0.5,-0.25,0,0.25,0.5].map(r=>`<option value="${r}"${+M.ritmo===r?" selected":""}>${r>0?"+":""}${fmtN(r,2)} % do peso por semana${r===0?" (manter)":""}</option>`).join("")}</select></div>`:""}
+    <div class="note${+M.p>0?"":" at"}">${+M.p>0?"Esta é a única meta de proteína do hub: o Control e o Painel usam este número (cada dia, a meta que valia nele).":"Sem meta de proteína: o Control e o Painel não julgam a proteína do dia até você definir uma aqui."}</div>
     <div class="btns col"><button class="b pri" data-act="salvaMetas">Salvar metas</button><button class="b" data-act="distribuir">Calcular carboidrato e gordura pelo resto</button></div></section>`;
   // plano do dia (v1.00): o Dieta é o dono; o Control lê daqui
   const PN=dtPlanoNorm(DOC.plano),pf=planT("folga"),pp=PN.plantao?planT("plantao"):null;
@@ -2383,6 +2471,9 @@ function vMais(){
   return h;
 }
 
+function exportarBackup(){const b=new Blob([JSON.stringify({app:"Dieta",versao:APP_VERSION,exportado:new Date().toISOString(),dados:{...DOC,push:undefined}},null,1)],{type:"application/json"});
+  const u=URL.createObjectURL(b),l=document.createElement("a");l.href=u;l.download="dieta_"+hoje()+".json";document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);}
+
 // ---------------- moldura ----------------
 const VIEWS=[["hoje","Hoje"],["pratos","Pratos"],["semana","Semana"],["mais","Mais"]];
 function renderSub(){
@@ -2391,6 +2482,7 @@ function renderSub(){
   else s.textContent=syncTxt();
 }
 function syncTxt(){
+  if(_lsFalha)return "não gravado neste aparelho";
   if(_sbLib==="carregando")return "carregando…";
   if(_sbLib!=="ok")return "offline";
   if(!USER)return "sem login";
@@ -2411,7 +2503,7 @@ function render(){
   window.scrollTo(0,y);
   document.title=(isH?"Hoje":VIEWS.find(v=>v[0]===cur)[1])+" · Dieta";
 }
-function goView(v){cur=v;if(v==="hoje")dia=hoje();history.replaceState(history.state,"","#"+v);window.scrollTo(0,0);render();}
+function goView(v){cur=v;_mModo=null;if(v==="hoje")dia=hoje();history.replaceState(history.state,"","#"+v);window.scrollTo(0,0);render();}
 
 // ---------------- eventos ----------------
 document.addEventListener("change",e=>{if(e.target.id==="impFile"&&e.target.files&&e.target.files[0]){importaPlano(e.target.files[0]);return;}if(e.target.id==="avCeiaH"&&/^\d{2}:\d{2}$/.test(e.target.value))avisoCfg({hora:e.target.value});});
@@ -2421,7 +2513,9 @@ document.addEventListener("click",async e=>{
   if(e.target.closest("#tbAdd")){if(cur!=="hoje")goView("hoje");openAdd(curMeal());return;}
   const ps=e.target.closest("[data-pseg]");if(ps){pratosSeg=ps.dataset.pseg;render();return;}
   const sg=e.target.closest("#addSeg [data-seg]");if(sg&&ADD){ADD.seg=sg.dataset.seg;document.querySelectorAll("#addSeg button").forEach(b=>b.setAttribute("aria-pressed",b===sg));renderAddRes();return;}
-  const mm=e.target.closest("#mModo [data-m]");if(mm){DOC.metas={...DOC.metas,modo:mm.dataset.m,em:Date.now()};save();render();return;}
+  const mm=e.target.closest("#mModo [data-m]");if(mm){   // CX-12: troca o modo na tela sem gravar e sem perder o que foi digitado
+    const ids=["mK","mP","mC","mL","mR"],v={};ids.forEach(i=>{const x=$("#"+i);if(x)v[i]=x.value;});
+    _mModo=mm.dataset.m===DOC.metas.modo?null:mm.dataset.m;render();ids.forEach(i=>{const x=$("#"+i);if(x&&v[i]!=null)x.value=v[i];});return;}
   const a=e.target.closest("[data-act]");if(!a)return;
   const act=a.dataset.act,R=a.dataset.r,id=a.dataset.id;
   if(act==="back"){back();return;}
@@ -2430,10 +2524,14 @@ document.addEventListener("click",async e=>{
   if(act==="scan"){if(topLayer())back(()=>openScan(R||ADD&&ADD.R||curMeal()));else openScan(R||curMeal());return;}
   if(act==="ent"){const en=DOC.log[id];if(en)openPorcao(foodById(en.ref)||{id:en.ref,nome:en.nome,fonte:"meu",por100:en.g>0?{kcal:en.kcal*100/en.g,p:en.p*100/en.g,c:en.c*100/en.g,l:en.l*100/en.g}:{}},{R:en.R,dia:en.dia,entry:en});return;}
   if(act==="pick"){const f=foodById(id);if(!f)return;if(ADD&&ADD.lote){loteAdd(itemPadrao(f));return;}openPorcao(f,ctxAdd());return;}
-  if(act==="loteOn"){if(!ADD)return;ADD.lote=[];renderLote();return;}
-  if(act==="loteFim"){if(!ADD)return;ADD.lote=null;renderLote();return;}
-  if(act==="loteX"){if(ADD&&ADD.lote){ADD.lote.splice(+a.dataset.i,1);renderLote();}return;}
-  if(act==="loteReg"){if(!ADD||!ADD.lote||!ADD.lote.length)return;const its=ADD.lote.map(({k,...it})=>it),Rr=ADD.R,dd=ADD.dia;back(()=>addEntries(Rr,its,dd,mealName(Rr)+" · "+its.length+" itens"));return;}
+  if(act==="loteOn"){if(!ADD)return;const r=rascGet(ADD.dia,ADD.R);ADD.lote=r?r.itens.map(it=>({...it,k:uid()})):[];renderLote();return;}   // CX-14: com rascunho, continua dele
+  if(act==="loteFim"){if(!ADD)return;const tinha=ADD.lote&&ADD.lote.length,d=ADD.dia,R=ADD.R;ADD.lote=null;renderLote();   // CX-14: a lista fica guardada
+    if(tinha)toast("Lista guardada para continuar depois",[["Descartar",()=>{rascSet(d,R,null);renderRasc();}]]);return;}
+  if(act==="rascCont"){if(!ADD)return;const r=rascGet(ADD.dia,ADD.R);if(!r)return renderRasc();ADD.lote=r.itens.map(it=>({...it,k:uid()}));renderLote();return;}
+  if(act==="rascDesc"){if(!ADD)return;const r=rascGet(ADD.dia,ADD.R);rascSet(ADD.dia,ADD.R,null);renderRasc();
+    if(r){const d=ADD.dia,R=ADD.R;toast("Lista descartada",()=>{const o=rascTodos();o[d+"|"+R]={...r,em:Date.now()};lsSet(RASC_KEY,o);renderRasc();});}return;}
+  if(act==="loteX"){if(ADD&&ADD.lote){ADD.lote.splice(+a.dataset.i,1);if(!ADD.lote.length&&!ADD.picker)rascSet(ADD.dia,ADD.R,null);renderLote();}return;}
+  if(act==="loteReg"){if(!ADD||!ADD.lote||!ADD.lote.length)return;const its=ADD.lote.map(({k,...it})=>it),Rr=ADD.R,dd=ADD.dia;rascSet(dd,Rr,null);back(()=>addEntries(Rr,its,dd,mealName(Rr)+" · "+its.length+" itens"));return;}
   if(act==="pickOff"){const o=ADD&&ADD.off[+a.dataset.i];if(!o)return;
     if(o.incompleto){const ctx=ctxAdd();toast("Faltam macros na base: complete com a tabela da embalagem");openItem({...o,fonte:"off"},{then:f=>openPorcao(f,ctx)});return;}
     const f=saveOff(o);if(ADD.lote){loteAdd(itemPadrao(f));return;}openPorcao(f,ctxAdd());return;}
@@ -2445,6 +2543,7 @@ document.addEventListener("click",async e=>{
   if(act==="iaApagar"){try{localStorage.removeItem("dieta_ia_key");}catch(e){}render();toast("Chave apagada deste aparelho");return;}
   if(act==="editItem"){const f=foodById(id);if(f)openItem(f);return;}
   if(act==="opt"){selOpt[dia+"|"+R]=id;render();return;}
+  if(act==="irRef"){const el=document.getElementById("ref-"+R);if(el){el.scrollIntoView({behavior:"smooth",block:"start"});const b=el.querySelector("button");if(b)b.focus({preventScroll:true});}return;}   // CX-11
   if(act==="comiOpt"){const o=DOC.cardapio[id];if(!o)return;const k=trocaKey(R,id),tr=!!TROCAS[k];openConfere(R,dia,optItens(R,o),o.nome+(tr?" com troca":""),()=>{delete TROCAS[k];});return;}
   if(act==="troca"){openTroca(R,id,+a.dataset.i);return;}
   if(act==="novaSub"){openPrato({nome:"",itens:[]},"sub");return;}
@@ -2461,7 +2560,7 @@ document.addEventListener("click",async e=>{
   if(act==="editPrato"){const p=DOC.pratos[id];if(p)openPrato(p,"prato");return;}
   if(act==="novaOpt"){const n=cardapioDe(R,null).length;openPrato({R,nome:String.fromCharCode(65+n)+" · ",itens:[]},"cardapio");return;}
   if(act==="editOpt"){const o=DOC.cardapio[id];if(o)openPrato(o,"cardapio");return;}
-  if(act==="completo"){const c=DOC.dias[dia],v=!(c&&!c.off&&c.completo);put("dias",{id:dia,completo:v});save();render();if(v)toast("Dia marcado como completo");return;}
+  if(act==="completo"){if(!dayEntries(dia).length)return toast("Registre ao menos um alimento para fechar o dia");const c=DOC.dias[dia],v=!(c&&!c.off&&c.completo);put("dias",{id:dia,completo:v});save();render();if(v)toast("Dia marcado como completo");return;}
   if(act==="goMetas"){goView("mais");setTimeout(()=>{const m=$("#mK");if(m)m.focus();},60);return;}
   if(act==="aceitar"){const ck=checkin();   // v1.14: refaz a conta; o número do botão só serve para conferir
     if(!ck.aceitavel||DOC.metas.checkin===ck.wk){render();return toast("A proposta não pode ser aplicada agora");}
@@ -2471,14 +2570,13 @@ document.addEventListener("click",async e=>{
     // v1.02: o histórico guarda também os macros (os dias seguintes leem a meta por ele); desfazer tira o registro
     const hid=uid();put("hist",{id:hid,de:hoje(),kcal:k,p:DOC.metas.p,c:DOC.metas.c,l:DOC.metas.l,origem:"proposta",ant:ant.kcal});save();render();toast("Meta de "+fmtN(k)+" kcal a partir de hoje",()=>{DOC.metas={...ant,em:Date.now()};drop("hist",hid);save();render();});return;}
   if(act==="manter"){DOC.metas={...DOC.metas,checkin:dtIsoWeek(hoje()),em:Date.now()};put("hist",{id:uid(),de:hoje(),kcal:DOC.metas.kcal,origem:"mantida"});save();render();toast("Meta mantida nesta semana");return;}
-  if(act==="distribuir"){const k=num($("#mK").value),p=num($("#mP").value)||protCtl().g;if(!(k>0)||!(p>0))return toast("Preencha calorias e proteína (ou entre no Control)");const ml=dtMacrosDe(k,p);$("#mC").value=ml.c;$("#mL").value=ml.l;toast("Gordura 25% das calorias; carboidrato com o resto");return;}
+  if(act==="distribuir"){const k=num($("#mK").value),p=num($("#mP").value);if(!(k>0)||!(p>0))return toast("Preencha calorias e proteína");const ml=dtMacrosDe(k,p);$("#mC").value=ml.c;$("#mL").value=ml.l;toast("Gordura 25% das calorias; carboidrato com o resto");return;}
   if(act==="salvaMetas"){const v=s=>{const x=num($(s).value);return x>0?Math.round(x):null;};const r=$("#mR");
-    DOC.metas={...DOC.metas,kcal:v("#mK"),p:v("#mP"),c:v("#mC"),l:v("#mL"),ritmo:r?+r.value:DOC.metas.ritmo,em:Date.now()};
+    DOC.metas={...DOC.metas,modo:_mModo||DOC.metas.modo,kcal:v("#mK"),p:v("#mP"),c:v("#mC"),l:v("#mL"),ritmo:r?+r.value:DOC.metas.ritmo,em:Date.now()};_mModo=null;
     put("hist",{id:uid(),de:hoje(),kcal:DOC.metas.kcal,p:DOC.metas.p,c:DOC.metas.c,l:DOC.metas.l,origem:"manual"});save();render();toast("Metas salvas");return;}
   if(act==="editPlano"){openPlano();return;}
   if(act==="importar"){const f=$("#impFile");if(f){f.value="";f.click();}return;}
-  if(act==="exportar"){const b=new Blob([JSON.stringify({app:"Dieta",versao:APP_VERSION,exportado:new Date().toISOString(),dados:{...DOC,push:undefined}},null,1)],{type:"application/json"});
-    const u=URL.createObjectURL(b),l=document.createElement("a");l.href=u;l.download="dieta_"+hoje()+".json";document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);return;}
+  if(act==="exportar"){exportarBackup();return;}
   if(act==="link"){const em=($("#sbEmail").value||"").trim();if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em))return toast("Confira o e-mail");const c=sbClient();if(!c)return;a.disabled=true;
     try{const {error}=await c.auth.signInWithOtp({email:em,options:{emailRedirectTo:location.origin+location.pathname}});if(error)throw error;toast("Link enviado — abra o e-mail neste aparelho");}catch(err){toast("Não foi possível enviar o link agora");}a.disabled=false;return;}
   if(act==="agora"){refresh(true);return;}
@@ -2519,7 +2617,7 @@ async function docSync(){
   const r=await dtDocSync(c,USER.id,DOC,Date.now(),navigator.userAgent.slice(0,80));
   _docBusy=false;_syncErr=r.erro;
   if(!r.erro){const novo=dtDocMerge(r.doc,DOC,Date.now()),mudou=!dtDocIgual(novo,DOC);if(!dtDocIgual(novo,r.doc))_docAgain=true;
-    DOC=novo;DOCV++;lsSet("dieta_doc",DOC);if(!_docAgain)localStorage.removeItem("dieta_pend");if(mudou&&!LAYERS.length)render();}
+    DOC=novo;DOCV++;if(lsSet("dieta_doc",DOC)&&_lsFalha){_lsFalha=false;$("#toast").classList.remove("on");}if(!_docAgain)localStorage.removeItem("dieta_pend");if(mudou&&!LAYERS.length)render();}
   renderSub();
   if(_docAgain){_docAgain=false;docSync();}
 }
