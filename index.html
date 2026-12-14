@@ -292,7 +292,7 @@ svg.ch{display:block;width:100%;height:auto}
 <nav class="tabbar" aria-label="Telas"><div class="in" id="tabbar"></div></nav>
 <div id="layers"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="verFooter" hidden>Dieta · v1.52</div>
+<div id="verFooter" hidden>Dieta · v1.53</div>
 
 <!-- TACO (NEPA-UNICAMP, 4ª ed.) — gerado por scripts/taco.mjs, não editar à mão -->
 <script type="application/json" id="taco">[
@@ -1166,6 +1166,14 @@ const dtDocNovo=()=>({v:1,_syncTs:0,foods:{},pratos:{},cardapio:{},subs:{},log:{
 // pela normalização, pela mescla e pela restauração, em vez de sumir no próximo envio.
 const DT_TOPO=new Set(["v","_syncTs",...DT_COLS,"metas","plano","push"]);
 const dtExtras=d=>{const o=dtObj(d),x={};Object.keys(o).forEach(k=>{if(!DT_TOPO.has(k)&&o[k]!==undefined)x[k]=o[k];});return x;};
+// EV0.13 (CX-29, v1.53): uma chave desconhecida que é mapa de registros ({id: {..., em}}) se junta registro a registro, pelo em,
+// como as coleções conhecidas; antes vencia o mapa inteiro do documento gravado por último, e um aparelho com cópia antiga
+// apagava os registros novos dos outros ao enviar uma refeição.
+const dtEhMapa=v=>!!v&&typeof v==="object"&&!Array.isArray(v)&&Object.values(v).every(r=>r&&typeof r==="object"&&!Array.isArray(r)&&"em" in r);
+function dtMapaMerge(a,b,nowMs){const o={};
+  new Set([...Object.keys(a),...Object.keys(b)]).forEach(id=>{const x=a[id],y=b[id],v=!x?y:!y?x:((+y.em||0)>=(+x.em||0)?y:x);
+    if(v&&!(v.off&&nowMs-(+v.em||0)>90*DT_DAY))o[id]=v;});
+  return o;}
 function dtDocNorm(d){
   const o=dtObj(d),n=dtDocNovo();n._syncTs=+o._syncTs||0;
   Object.assign(n,dtExtras(o));if((+o.v||0)>n.v)n.v=+o.v;
@@ -1195,7 +1203,8 @@ function dtDocMerge(a,b,nowMs){
   o._syncTs=Math.max(A._syncTs,B._syncTs);o.v=Math.max(A.v,B.v);
   // chave desconhecida nos dois lados: vence a do documento gravado por último (_syncTs maior; empate fica com B, o remoto)
   const xa=dtExtras(A),xb=dtExtras(B),bVence=B._syncTs>=A._syncTs;
-  new Set([...Object.keys(xa),...Object.keys(xb)]).forEach(k=>{o[k]=!(k in xa)?xb[k]:!(k in xb)?xa[k]:(bVence?xb[k]:xa[k]);});
+  new Set([...Object.keys(xa),...Object.keys(xb)]).forEach(k=>{o[k]=!(k in xa)?xb[k]:!(k in xb)?xa[k]:
+    dtEhMapa(xa[k])&&dtEhMapa(xb[k])?dtMapaMerge(xa[k],xb[k],nowMs):(bVence?xb[k]:xa[k]);});
   return o;
 }
 const dtStable=x=>Array.isArray(x)?"["+x.map(dtStable).join(",")+"]":x&&typeof x==="object"?"{"+Object.keys(x).sort().filter(k=>x[k]!==undefined).map(k=>JSON.stringify(k)+":"+dtStable(x[k])).join(",")+"}":JSON.stringify(x===undefined?null:x);
@@ -1218,7 +1227,13 @@ function dtRestaura(atual,backup,nowMs){
   });
   o.metas={...B.metas,em:nowMs};o.plano={...B.plano,em:B.plano.em?nowMs:0};
   o.push=A.push;o._syncTs=nowMs;o.v=Math.max(A.v,B.v);
-  Object.assign(o,dtExtras(A),dtExtras(B));   // EV0.3: o que esta versão não conhece fica (o do backup, se ele trouxer)
+  // EV0.3/EV0.13: o que esta versão não conhece fica. Se o backup traz a chave e ela é mapa de registros, vale como as coleções
+  // conhecidas (registros do backup com em = agora, os que só existem aqui viram lápide); backup sem a chave mantém a do aparelho.
+  const xa=dtExtras(A),xb=dtExtras(B);Object.assign(o,xa);
+  Object.keys(xb).forEach(k=>{if(dtEhMapa(xb[k])&&(!(k in xa)||dtEhMapa(xa[k]))){const m={};
+      Object.entries(xb[k]).forEach(([id,r])=>{if(!r.off)m[id]={...r,em:nowMs};});
+      Object.entries(xa[k]||{}).forEach(([id,r])=>{if(!m[id]&&!r.off)m[id]={id,off:true,em:nowMs};});o[k]=m;}
+    else o[k]=xb[k];});
   return o;
 }
 function dtDocIgual(a,b){const s=d=>{const o=dtDocNorm(d);delete o._syncTs;return dtStable(o);};return s(a)===s(b);}
@@ -1471,11 +1486,14 @@ function dtPropostaLim(prop,atual,rule){
 // DIETA — registro de refeições. Grava só na tabela dieta_data; lê a control_data (select).
 // Chaves próprias: dieta_* (localStorage) e caches dieta-* (mesma origem do Control, Tracker e Painel).
 // ============================================================
-const APP_VERSION="1.52";
+const APP_VERSION="1.53";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtN=(v,d=0)=>v==null||!isFinite(v)?"—":Number(v).toLocaleString("pt-BR",{minimumFractionDigits:d,maximumFractionDigits:d});
 const fmtG=v=>v==null||!isFinite(v)?"—":fmtN(v,Math.abs(v)<10&&Math.round(v*10)%10?1:0);
+// EV0.14 (CX-30, v1.53): proteína perto do limite do pulso — quando arredondar a inteiro cruzaria o limite (29,6 → "30"
+// abaixo de 30 g), mostra a casa decimal.
+const fmtPG=(v,lim)=>{const r=dtR1(v);return lim>0&&r<lim&&Math.round(r)>=lim?fmtN(r,1):fmtG(v);};
 const inV=v=>v==null||v===""?"":String(v).replace(".",",");
 const num=s=>{const t=String(s??"").replace(",",".").trim();if(!/^[-+]?(\d+\.?\d*|\.\d+)$/.test(t))return null;const v=+t;return isFinite(v)?v:null;};   // v1.14: "120abc" não vale
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -1678,10 +1696,10 @@ function ritmoHoje(P){
 const fibDe=it=>{const s=dtFS([it],foodById);return s.semFib?null:s.fib;};
 const macCel=(v,pre)=>v==null?`<span class="z" aria-label="sem dado">—</span>`:`<span${+v===0?' class="z"':""}>${pre||""}${fmtG(v)}</span>`;
 function macCells(t,fib,o){const q=o||{};
-  return `<span class="kc">${fmtN(t.kcal)}</span>${q.ok?`<span class="ok">${fmtG(t.p)}</span>`:macCel(t.p)}${macCel(t.c)}${macCel(t.l)}${macCel(fib,q.parcial?"≥":"")}`;}
+  return `<span class="kc">${fmtN(t.kcal)}</span>${q.ok?`<span class="ok">${fmtG(t.p)}</span>`:q.lim?`<span${+t.p===0?' class="z"':""}>${fmtPG(t.p,q.lim)}</span>`:macCel(t.p)}${macCel(t.c)}${macCel(t.l)}${macCel(fib,q.parcial?"≥":"")}`;}
 const macHead=()=>`<div class="mg mhd" aria-hidden="true"><span></span><span><i>kcal</i></span><span class="hp"><i>P</i></span><span class="hc"><i>C</i></span><span class="hl"><i>G</i></span><span class="hf"><i>Fib</i></span></div>`;
 function macTotal(t,its,ok){const fs=dtFS(its,foodById);
-  return `<div class="mg mtot"><b>Total</b>${macCells(t,fs.n>fs.semFib?fs.fib:null,{parcial:fs.semFib>0,ok})}</div>`;}
+  return `<div class="mg mtot"><b>Total</b>${macCells(t,fs.n>fs.semFib?fs.fib:null,{parcial:fs.semFib>0,ok,lim:goals().pulseG})}</div>`;}
 // nome em dois tons: o alimento em destaque e a descrição da TACO ("peito, sem pele, grelhado") mais apagada
 const nomeLimpo=n=>String(n||"").replace(/\/\s*\d+\s*minutos?/gi,"").replace(/\s+/g," ").trim();
 function nomeHtml(n){const t=nomeLimpo(n),i=t.indexOf(",");return i<0?esc(t):`${esc(t.slice(0,i))}<span class="nq">${esc(t.slice(i))}</span>`;}
@@ -1724,7 +1742,7 @@ function vHoje(){
     const m=P.find(x=>x.R===R)||{R,nome:"Refeição "+R.slice(1),hora:"",prot:null},me=dayEntries(dia,R),t=dtSum(me);
     const metaP=m.prot;
     h+=`<section class="card meal" id="ref-${esc(R)}" aria-label="${esc(m.nome)}"><div class="mh"><span class="nm">${esc(m.nome)}</span><span class="hr">${esc(m.hora)}</span><span class="sp"></span>`;
-    if(me.length)h+=`<span class="tot${dtR1(t.p)>=G.pulseG?" ok":""}">${fmtN(t.kcal)} kcal · <span class="pk">${fmtG(t.p)} g P</span></span></div><div class="items">${macHead()}${itemsList(me,"ent")}${macTotal(t,me,dtR1(t.p)>=G.pulseG)}</div>
+    if(me.length)h+=`<span class="tot${dtR1(t.p)>=G.pulseG?" ok":""}">${fmtN(t.kcal)} kcal · <span class="pk">${fmtPG(t.p,G.pulseG)} g P</span></span></div><div class="items">${macHead()}${itemsList(me,"ent")}${macTotal(t,me,dtR1(t.p)>=G.pulseG)}</div>
       <div class="macts"><button class="lnk" data-act="add" data-r="${R}">${svg("mais1")}Adicionar</button><button class="lnk dn" data-act="moveRef" data-r="${R}">Mover ou copiar</button>${me.length>1?`<button class="lnk dn" data-act="salvaPrato" data-r="${R}">Salvar como prato</button>`:""}</div>`;
     else{
       h+=`<span class="tot">${metaP?"meta "+fmtN(metaP)+" g P":""}</span></div>`;
@@ -1964,7 +1982,7 @@ function openPorcao(f,ctx){
     el.querySelector("#pm").innerHTML=`<div><b>${fmtN(it.kcal)}</b><small>kcal</small></div><div><b style="color:var(--mp)">${fmtG(it.p)}</b><small>prot g</small></div><div><b style="color:var(--mc)">${fmtG(it.c)}</b><small>carb g</small></div><div><b style="color:var(--ml)">${fmtG(it.l)}</b><small>gord g</small></div>`;
     let nt="= "+fmtN(it.g)+" g";
     if(!c.picker&&c.R){const ja=dtSum(dayEntries(c.dia||dia,c.R).filter(e=>!c.entry||e.id!==c.entry.id)),m=plan().find(x=>x.R===c.R),alvo=m&&m.prot?m.prot:goals().pulseG,fp=alvo-ja.p-it.p;
-      nt+=fp>0?" · faltam "+fmtG(fp)+" g de proteína em "+mealName(c.R).toLowerCase():" · "+mealName(c.R)+" chega a "+fmtG(ja.p+it.p)+" g de proteína";}
+      nt+=fp>0?" · faltam "+fmtG(fp)+" g de proteína em "+mealName(c.R).toLowerCase():" · "+mealName(c.R)+" chega a "+fmtPG(ja.p+it.p,alvo)+" g de proteína";}
     el.querySelector("#pn").textContent=nt;
     el.querySelector("#pok").disabled=!(q>0);
   };
@@ -2515,6 +2533,7 @@ function syncTxt(){
   if(_sbLib!=="ok")return "offline";
   if(!USER)return "sem login";
   if(_docBusy)return "sincronizando…";
+  if(_syncConf)return "outro aparelho gravou ao mesmo tempo · salvo aqui, tenta de novo";
   if(_syncErr)return "sem conexão · salvo no aparelho";
   return lsGet("dieta_pend",false)?"a enviar":"sincronizado";
 }
@@ -2625,7 +2644,7 @@ const SB_KEY="sb_publishable_ZefrNwErFR8r3fs6u6y8Yw_purpot0R";   // chave public
 // supabase-js com versão exata e integridade (AU3, auditoria de 06/12/2026): trocar os dois juntos, nos quatro apps (o teste do hub confere)
 const SB_LIB="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js",SB_SRI="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ";
 const SB_SESSION_KEY="dieta_sb_session",REFRESH_MS=10*60000;
-let _sb=null,_sbLib="carregando",USER=null,_docBusy=false,_docAgain=false,_syncErr=false,_lido=0,_refT=null;
+let _sb=null,_sbLib="carregando",USER=null,_docBusy=false,_docAgain=false,_syncErr=false,_syncConf=false,_lido=0,_refT=null;
 function sbClient(){if(!_sb&&window.supabase)_sb=window.supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,storageKey:SB_SESSION_KEY,detectSessionInUrl:true}});return _sb;}
 async function sbUser(){const c=sbClient();if(!c)return null;try{const {data:{session}}=await c.auth.getSession();return session?session.user:null;}catch(e){return null;}}
 async function refresh(manual){
@@ -2635,7 +2654,7 @@ async function refresh(manual){
   let ctlErr=false;
   try{const r=await dtCtlFetch(c,u.id,CTL);if(r&&r.novo){CTL={ts:r.ts,settings:r.settings,training:r.training,bio:r.bio,glp1:r.glp1};lsSet("dieta_ctl",CTL);DOCV++;render();}}catch(e){ctlErr=true;}
   await docSync();_lido=Date.now();renderSub();if(cur==="mais")render();
-  if(manual)toast(_syncErr||ctlErr?"Sem conexão — os dados ficam no aparelho e vão depois":"Sincronizado");
+  if(manual)toast(_syncConf?"Outro aparelho gravou ao mesmo tempo — os dados ficam aqui e vão na próxima tentativa":_syncErr||ctlErr?"Sem conexão — os dados ficam no aparelho e vão depois":"Sincronizado");
   clearTimeout(_refT);_refT=setTimeout(()=>refresh(false),REFRESH_MS);
 }
 async function docSync(){
@@ -2643,7 +2662,7 @@ async function docSync(){
   if(_docBusy){_docAgain=true;return;}
   _docBusy=true;renderSub();
   const r=await dtDocSync(c,USER.id,DOC,Date.now(),navigator.userAgent.slice(0,80));
-  _docBusy=false;_syncErr=r.erro;
+  _docBusy=false;_syncErr=r.erro;_syncConf=!!r.conflito;   // EV0.15 (CX-38): conflito não é falta de conexão
   if(!r.erro){const novo=dtDocMerge(r.doc,DOC,Date.now()),mudou=!dtDocIgual(novo,DOC);if(!dtDocIgual(novo,r.doc))_docAgain=true;
     DOC=novo;DOCV++;if(lsSet("dieta_doc",DOC)&&_lsFalha){_lsFalha=false;$("#toast").classList.remove("on");}if(!_docAgain)localStorage.removeItem("dieta_pend");if(mudou&&!LAYERS.length)render();}
   renderSub();
