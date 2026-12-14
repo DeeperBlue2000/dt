@@ -292,7 +292,7 @@ svg.ch{display:block;width:100%;height:auto}
 <nav class="tabbar" aria-label="Telas"><div class="in" id="tabbar"></div></nav>
 <div id="layers"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="verFooter" hidden>Dieta · v1.51</div>
+<div id="verFooter" hidden>Dieta · v1.52</div>
 
 <!-- TACO (NEPA-UNICAMP, 4ª ed.) — gerado por scripts/taco.mjs, não editar à mão -->
 <script type="application/json" id="taco">[
@@ -1162,8 +1162,13 @@ const DT_COLS=["foods","pratos","cardapio","subs","log","dias","hist"];
 const dtDocNovo=()=>({v:1,_syncTs:0,foods:{},pratos:{},cardapio:{},subs:{},log:{},dias:{},hist:{},metas:{em:0,modo:"fixa",kcal:null,p:null,c:null,l:null,ritmo:-0.5,checkin:null},
   plano:{em:0,folga:[],plantao:null},
   push:{subs:{},cfg:{em:0,ceia:{on:false,hora:"22:30"}},agenda:{em:0,tz:0,itens:[]}}});
+// EV0.3 (CX-29, v1.52): chaves de topo que esta versão não conhece (coleções de uma versão mais nova) passam intactas
+// pela normalização, pela mescla e pela restauração, em vez de sumir no próximo envio.
+const DT_TOPO=new Set(["v","_syncTs",...DT_COLS,"metas","plano","push"]);
+const dtExtras=d=>{const o=dtObj(d),x={};Object.keys(o).forEach(k=>{if(!DT_TOPO.has(k)&&o[k]!==undefined)x[k]=o[k];});return x;};
 function dtDocNorm(d){
   const o=dtObj(d),n=dtDocNovo();n._syncTs=+o._syncTs||0;
+  Object.assign(n,dtExtras(o));if((+o.v||0)>n.v)n.v=+o.v;
   DT_COLS.forEach(c=>{n[c]={...dtObj(o[c])};});
   const m=dtObj(o.metas);n.metas={...n.metas,...m,em:+m.em||0};
   n.plano=dtPlanoNorm(o.plano);   // v1.00: inteiro pelo em, como as metas
@@ -1187,7 +1192,10 @@ function dtDocMerge(a,b,nowMs){
     o.push.subs[id]=!x?y:!y?x:((+y.em||0)>(+x.em||0)?y:x);});
   o.push.cfg=B.push.cfg.em>A.push.cfg.em?B.push.cfg:A.push.cfg;
   o.push.agenda=B.push.agenda.em>A.push.agenda.em?B.push.agenda:A.push.agenda;
-  o._syncTs=Math.max(A._syncTs,B._syncTs);
+  o._syncTs=Math.max(A._syncTs,B._syncTs);o.v=Math.max(A.v,B.v);
+  // chave desconhecida nos dois lados: vence a do documento gravado por último (_syncTs maior; empate fica com B, o remoto)
+  const xa=dtExtras(A),xb=dtExtras(B),bVence=B._syncTs>=A._syncTs;
+  new Set([...Object.keys(xa),...Object.keys(xb)]).forEach(k=>{o[k]=!(k in xa)?xb[k]:!(k in xb)?xa[k]:(bVence?xb[k]:xa[k]);});
   return o;
 }
 const dtStable=x=>Array.isArray(x)?"["+x.map(dtStable).join(",")+"]":x&&typeof x==="object"?"{"+Object.keys(x).sort().filter(k=>x[k]!==undefined).map(k=>JSON.stringify(k)+":"+dtStable(x[k])).join(",")+"}":JSON.stringify(x===undefined?null:x);
@@ -1209,7 +1217,8 @@ function dtRestaura(atual,backup,nowMs){
     Object.entries(A[c]).forEach(([id,r])=>{if(!o[c][id]&&r&&!r.off)o[c][id]={id,off:true,em:nowMs};});
   });
   o.metas={...B.metas,em:nowMs};o.plano={...B.plano,em:B.plano.em?nowMs:0};
-  o.push=A.push;o._syncTs=nowMs;
+  o.push=A.push;o._syncTs=nowMs;o.v=Math.max(A.v,B.v);
+  Object.assign(o,dtExtras(A),dtExtras(B));   // EV0.3: o que esta versão não conhece fica (o do backup, se ele trouxer)
   return o;
 }
 function dtDocIgual(a,b){const s=d=>{const o=dtDocNorm(d);delete o._syncTs;return dtStable(o);};return s(a)===s(b);}
@@ -1228,17 +1237,35 @@ function dtPushAgenda(cfg,ultimoR,diasComUltima,hoje,tz){
 }
 const dtDocVazio=d=>{const o=dtDocNorm(d);return DT_COLS.every(c=>!Object.keys(o[c]).length)&&!o.metas.em&&!o.plano.em;};
 // Lê a linha do usuário, mescla com o local e grava se o remoto ficou para trás. Só toca a tabela dieta_data.
+// EV0.4 (CX-38, v1.52): gravação condicional. O update só vale se o _syncTs da linha ainda é o que foi lido; se outro aparelho
+// gravou no meio (nenhuma linha muda), relê, mescla de novo e tenta outra vez (até 3). Primeira gravação da conta por insert
+// (se outro aparelho criou a linha antes, a chave duplicada também volta para a releitura). Esgotadas as tentativas, o envio
+// fica pendente (conflito) e o local não é marcado como enviado.
+const DT_SYNC_TENT=3;
 async function dtDocSync(client,userId,local,nowMs,device){
   try{
-    const r=await client.from("dieta_data").select("data").eq("user_id",userId).maybeSingle();
-    if(r.error)throw r.error;
-    const remoto=r.data?r.data.data:null,doc=dtDocMerge(local,remoto,nowMs);
-    if(remoto&&dtDocIgual(doc,remoto))return {doc:dtDocNorm(remoto),enviado:false,erro:false};
-    if(!remoto&&dtDocVazio(doc))return {doc,enviado:false,erro:false};
-    doc._syncTs=nowMs;
-    const w=await client.from("dieta_data").upsert({user_id:userId,data:doc,updated_by_device:device||null},{onConflict:"user_id"});
-    if(w.error)throw w.error;
-    return {doc,enviado:true,erro:false};
+    for(let t=0;t<DT_SYNC_TENT;t++){
+      const r=await client.from("dieta_data").select("data").eq("user_id",userId).maybeSingle();
+      if(r.error)throw r.error;
+      const linha=!!r.data,remoto=linha?r.data.data:null,doc=dtDocMerge(local,remoto,nowMs);
+      if(remoto&&dtDocIgual(doc,remoto))return {doc:dtDocNorm(remoto),enviado:false,erro:false};
+      if(!linha&&dtDocVazio(doc))return {doc,enviado:false,erro:false};
+      doc._syncTs=Math.max(nowMs,dtDocNorm(remoto)._syncTs+1);
+      const row={user_id:userId,data:doc,updated_by_device:device||null};
+      if(!linha){
+        const w=await client.from("dieta_data").insert(row);
+        if(!w.error)return {doc,enviado:true,erro:false};
+        if(w.error.code==="23505")continue;   // a linha nasceu em outro aparelho: reler
+        throw w.error;
+      }
+      const lido=remoto&&remoto._syncTs!=null?String(remoto._syncTs):null;
+      let q=client.from("dieta_data").update({data:doc,updated_by_device:device||null}).eq("user_id",userId);
+      q=lido==null?q.is("data->>_syncTs",null):q.eq("data->>_syncTs",lido);
+      const w=await q.select("user_id");
+      if(w.error)throw w.error;
+      if(w.data&&w.data.length)return {doc,enviado:true,erro:false};
+    }
+    return {doc:dtDocNorm(local),enviado:false,erro:true,conflito:true};
   }catch(e){return {doc:dtDocNorm(local),enviado:false,erro:true};}
 }
 
@@ -1444,7 +1471,7 @@ function dtPropostaLim(prop,atual,rule){
 // DIETA — registro de refeições. Grava só na tabela dieta_data; lê a control_data (select).
 // Chaves próprias: dieta_* (localStorage) e caches dieta-* (mesma origem do Control, Tracker e Painel).
 // ============================================================
-const APP_VERSION="1.51";
+const APP_VERSION="1.52";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtN=(v,d=0)=>v==null||!isFinite(v)?"—":Number(v).toLocaleString("pt-BR",{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -1679,7 +1706,7 @@ function agoraCard(P,prox){
 function vHoje(){
   const P=plan(),G=goals(dia),es=dayEntries(dia),T=dtSum(es);
   const Rs=P.map(m=>m.R);es.forEach(e=>{if(!Rs.includes(e.R))Rs.push(e.R);});
-  const pulsos=Rs.filter(R=>dtSum(dayEntries(dia,R)).p>=G.pulseG).length;
+  const pulsos=Rs.filter(R=>dtR1(dtSum(dayEntries(dia,R)).p)>=G.pulseG).length;
   const RT=ritmoHoje(P),FS=dtFS(es,foodById),FR=DT_FS_REF;
   const fibTxt=` / ${fmtN(FR.fibMin)}–${fmtN(FR.fibMax)} g${FS.semFib?` <span class="nq">· ${FS.semFib} sem dado</span>`:""}`;
   const temReg=es.length>0,comp=temReg&&!!(DOC.dias[dia]&&!DOC.dias[dia].off&&DOC.dias[dia].completo);   // CX-10 (v1.31): dia vazio não se fecha
@@ -1697,7 +1724,7 @@ function vHoje(){
     const m=P.find(x=>x.R===R)||{R,nome:"Refeição "+R.slice(1),hora:"",prot:null},me=dayEntries(dia,R),t=dtSum(me);
     const metaP=m.prot;
     h+=`<section class="card meal" id="ref-${esc(R)}" aria-label="${esc(m.nome)}"><div class="mh"><span class="nm">${esc(m.nome)}</span><span class="hr">${esc(m.hora)}</span><span class="sp"></span>`;
-    if(me.length)h+=`<span class="tot${t.p>=G.pulseG?" ok":""}">${fmtN(t.kcal)} kcal · <span class="pk">${fmtG(t.p)} g P</span></span></div><div class="items">${macHead()}${itemsList(me,"ent")}${macTotal(t,me,t.p>=G.pulseG)}</div>
+    if(me.length)h+=`<span class="tot${dtR1(t.p)>=G.pulseG?" ok":""}">${fmtN(t.kcal)} kcal · <span class="pk">${fmtG(t.p)} g P</span></span></div><div class="items">${macHead()}${itemsList(me,"ent")}${macTotal(t,me,dtR1(t.p)>=G.pulseG)}</div>
       <div class="macts"><button class="lnk" data-act="add" data-r="${R}">${svg("mais1")}Adicionar</button><button class="lnk dn" data-act="moveRef" data-r="${R}">Mover ou copiar</button>${me.length>1?`<button class="lnk dn" data-act="salvaPrato" data-r="${R}">Salvar como prato</button>`:""}</div>`;
     else{
       h+=`<span class="tot">${metaP?"meta "+fmtN(metaP)+" g P":""}</span></div>`;
@@ -2414,7 +2441,7 @@ function chartProt(med,pulso){
 }
 
 // ---------------- tela Mais ----------------
-let _mModo=null;   // CX-12 (v1.31): modo escolhido e ainda não salvo (vale ao tocar "Salvar metas", junto com os números)
+let _mModo=null,_mRitmo=null;   // CX-12 (v1.31): modo escolhido e ainda não salvo (vale ao tocar "Salvar metas", junto com os números); v1.52 (EV0.8): _mRitmo guarda o ritmo não salvo enquanto o campo some (modo Fixa)
 function vMais(){
   const M=DOC.metas,modo=_mModo||M.modo;
   let h=`<section class="card" id="metas"><h2>Metas do dia</h2><div class="cs">${modo==="adaptativa"?"A meta de calorias muda só quando você aceita a proposta do check-in (aba Semana).":"Você define; o app só mede."}</div>
@@ -2424,7 +2451,7 @@ function vMais(){
     <div class="field"><label for="mP">Proteína (g)</label><input id="mP" inputmode="numeric" value="${inV(M.p)}" placeholder="g por dia"></div>
     <div class="field"><label for="mC">Carboidrato (g)</label><input id="mC" inputmode="numeric" value="${inV(M.c)}"></div>
     <div class="field"><label for="mL">Gordura (g)</label><input id="mL" inputmode="numeric" value="${inV(M.l)}"></div></div>
-    ${modo==="adaptativa"?`<div class="field"><label for="mR">Ritmo desejado do peso</label><select id="mR">${[-1,-0.75,-0.5,-0.25,0,0.25,0.5].map(r=>`<option value="${r}"${+M.ritmo===r?" selected":""}>${r>0?"+":""}${fmtN(r,2)} % do peso por semana${r===0?" (manter)":""}</option>`).join("")}</select></div>`:""}
+    ${modo==="adaptativa"?`<div class="field"><label for="mR">Ritmo desejado do peso</label><select id="mR">${[-1,-0.75,-0.5,-0.25,0,0.25,0.5].map(r=>`<option value="${r}"${+(_mRitmo??M.ritmo)===r?" selected":""}>${r>0?"+":""}${fmtN(r,2)} % do peso por semana${r===0?" (manter)":""}</option>`).join("")}</select></div>`:""}
     <div class="note${+M.p>0?"":" at"}">${+M.p>0?"Esta é a única meta de proteína do hub: o Control e o Painel usam este número (cada dia, a meta que valia nele).":"Sem meta de proteína: o Control e o Painel não julgam a proteína do dia até você definir uma aqui."}</div>
     <div class="btns col"><button class="b pri" data-act="salvaMetas">Salvar metas</button><button class="b" data-act="distribuir">Calcular carboidrato e gordura pelo resto</button></div></section>`;
   // plano do dia (v1.00): o Dieta é o dono; o Control lê daqui
@@ -2504,7 +2531,7 @@ function render(){
   window.scrollTo(0,y);
   document.title=(isH?"Hoje":VIEWS.find(v=>v[0]===cur)[1])+" · Dieta";
 }
-function goView(v){cur=v;_mModo=null;if(v==="hoje")dia=hoje();history.replaceState(history.state,"","#"+v);window.scrollTo(0,0);render();}
+function goView(v){cur=v;_mModo=null;_mRitmo=null;if(v==="hoje")dia=hoje();history.replaceState(history.state,"","#"+v);window.scrollTo(0,0);render();}
 
 // ---------------- eventos ----------------
 document.addEventListener("change",e=>{if(e.target.id==="impFile"&&e.target.files&&e.target.files[0]){importaPlano(e.target.files[0]);return;}if(e.target.id==="avCeiaH"&&/^\d{2}:\d{2}$/.test(e.target.value))avisoCfg({hora:e.target.value});});
@@ -2515,7 +2542,7 @@ document.addEventListener("click",async e=>{
   const ps=e.target.closest("[data-pseg]");if(ps){pratosSeg=ps.dataset.pseg;render();return;}
   const sg=e.target.closest("#addSeg [data-seg]");if(sg&&ADD){ADD.seg=sg.dataset.seg;document.querySelectorAll("#addSeg button").forEach(b=>b.setAttribute("aria-pressed",b===sg));renderAddRes();return;}
   const mm=e.target.closest("#mModo [data-m]");if(mm){   // CX-12: troca o modo na tela sem gravar e sem perder o que foi digitado
-    const ids=["mK","mP","mC","mL","mR"],v={};ids.forEach(i=>{const x=$("#"+i);if(x)v[i]=x.value;});
+    const ids=["mK","mP","mC","mL"],v={};ids.forEach(i=>{const x=$("#"+i);if(x)v[i]=x.value;});const rr=$("#mR");if(rr)_mRitmo=+rr.value;
     _mModo=mm.dataset.m===DOC.metas.modo?null:mm.dataset.m;render();ids.forEach(i=>{const x=$("#"+i);if(x&&v[i]!=null)x.value=v[i];});return;}
   const a=e.target.closest("[data-act]");if(!a)return;
   const act=a.dataset.act,R=a.dataset.r,id=a.dataset.id;
@@ -2573,7 +2600,7 @@ document.addEventListener("click",async e=>{
   if(act==="manter"){DOC.metas={...DOC.metas,checkin:dtIsoWeek(hoje()),em:Date.now()};put("hist",{id:uid(),de:hoje(),kcal:DOC.metas.kcal,origem:"mantida"});save();render();toast("Meta mantida nesta semana");return;}
   if(act==="distribuir"){const k=num($("#mK").value),p=num($("#mP").value);if(!(k>0)||!(p>0))return toast("Preencha calorias e proteína");const ml=dtMacrosDe(k,p);$("#mC").value=ml.c;$("#mL").value=ml.l;toast("Gordura 25% das calorias; carboidrato com o resto");return;}
   if(act==="salvaMetas"){const v=s=>{const x=num($(s).value);return x>0?Math.round(x):null;};const r=$("#mR");
-    DOC.metas={...DOC.metas,modo:_mModo||DOC.metas.modo,kcal:v("#mK"),p:v("#mP"),c:v("#mC"),l:v("#mL"),ritmo:r?+r.value:DOC.metas.ritmo,em:Date.now()};_mModo=null;
+    DOC.metas={...DOC.metas,modo:_mModo||DOC.metas.modo,kcal:v("#mK"),p:v("#mP"),c:v("#mC"),l:v("#mL"),ritmo:r?+r.value:(_mRitmo??DOC.metas.ritmo),em:Date.now()};_mModo=null;_mRitmo=null;
     put("hist",{id:uid(),de:hoje(),kcal:DOC.metas.kcal,p:DOC.metas.p,c:DOC.metas.c,l:DOC.metas.l,origem:"manual"});save();render();toast("Metas salvas");return;}
   if(act==="editPlano"){openPlano();return;}
   if(act==="importar"){const f=$("#impFile");if(f){f.value="";f.click();}return;}
