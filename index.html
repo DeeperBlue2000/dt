@@ -312,7 +312,7 @@ svg.ch{display:block;width:100%;height:auto}
 <nav class="tabbar" aria-label="Telas"><div class="in" id="tabbar"></div></nav>
 <div id="layers"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="verFooter" hidden>Dieta · v2.04</div>
+<div id="verFooter" hidden>Dieta · v2.12</div>
 
 <!-- TACO (NEPA-UNICAMP, 4ª ed.) — gerado por scripts/taco.mjs, não editar à mão -->
 <script type="application/json" id="taco">[
@@ -1366,7 +1366,7 @@ function dtBackupLe(x){
   const doc=dtDocNorm(o.dados),vivos=c=>Object.values(doc[c]).filter(r=>r&&!r.off).length;
   const dias=new Set(Object.values(doc.log).filter(e=>e&&!e.off&&e.dia).map(e=>e.dia)).size;
   return {ok:true,doc,versao:String(o.versao||""),exportado:String(o.exportado||""),
-    n:{log:vivos("log"),dias,pratos:vivos("pratos"),cardapio:vivos("cardapio"),subs:vivos("subs"),foods:Object.values(doc.foods).filter(r=>r&&!r.off&&r.por100).length,hist:vivos("hist"),agua:vivos("agua")}};
+    n:{log:vivos("log"),dias,pratos:vivos("pratos"),cardapio:vivos("cardapio"),subs:vivos("subs"),foods:Object.values(doc.foods).filter(r=>r&&!r.off&&r.por100).length,hist:vivos("hist"),agua:Object.values(doc.agua).filter(r=>r&&!r.off&&r.dia&&+r.ml>0).length}};   // agua: só copos (CX-124, v2.05)
 }
 function dtRestaura(atual,backup,nowMs){
   const A=dtDocNorm(atual),B=dtDocNorm(backup),o=dtDocNovo();
@@ -1625,6 +1625,23 @@ function dtMetasEm(hist,metas,dia){
   for(const x of h){if(x.de>dia)break;o.desde=x.de;["kcal","p","c","l"].forEach(k=>{if(k in x)o[k]=pos(x[k]);});}
   return o;
 }
+// ---------- mínimo de proteína por refeição (EV4.1, CX-31, v2.10) ----------
+// O "pulso" (gramas de proteína a partir das quais a refeição conta) passa a ser definido aqui, em Mais › Metas, com data:
+// metas.pulseG (atual) e no hist ({de, pulseG}). Vale no dia o último registro do hist com de <= dia que traz pulseG; sem
+// nenhum, metas.pulseG; sem ele, o do Control (settings.protein.pulseG, que fica congelado lá depois que o daqui existe) e
+// 30 g. O Control e o Painel usam a mesma regra (pulsoEm no calc do Control; teste de contratos do hub).
+const DT_PULSO={min:1,max:99,padrao:30};
+// v2.11 (CX-130): o mínimo aparece com a casa decimal quando tem (35,4 g); inteiro continua inteiro
+const dtPulsoG=v=>{const n=+String(v??"").replace(",",".");return isFinite(n)&&n>=DT_PULSO.min&&n<=DT_PULSO.max?Math.round(n*10)/10:null;};
+function dtPulsoEm(hist,metas,dia,ctlPulse){
+  const h=Object.values(dtObj(hist)).filter(x=>x&&!x.off&&/^\d{4}-\d{2}-\d{2}$/.test(String(x.de||""))&&"pulseG" in x).sort((a,b)=>a.de<b.de?-1:a.de>b.de?1:(+a.em||0)-(+b.em||0));
+  let v=h.length?null:dtPulsoG(dtObj(metas).pulseG);
+  for(const x of h){if(x.de>dia)break;v=dtPulsoG(x.pulseG);}
+  return v||dtPulsoLegado(ctlPulse)||DT_PULSO.padrao;
+}
+// v2.11 (CX-131): o mínimo antigo do Control vale como ele valia lá (qualquer número positivo, sem arredondar), igual ao
+// pulsoEm do Control: a classificação de antes da migração não muda
+const dtPulsoLegado=v=>+v>0?+v:null;
 // ---------- água (CX-27, v2.00; v2.01 CX-118 a CX-120) ----------
 // Desde a v2.00 o Dieta é o dono do registro de água a partir do corte. Tudo fica na coleção agua (mapa por id, mesclada
 // registro a registro pelo em, lápide ao apagar):
@@ -1642,6 +1659,13 @@ const dtDiaOk=s=>/^\d{4}-\d{2}-\d{2}$/.test(String(s||""));
 // copos válidos de um dia (por horário; sem horário, pela gravação) e o total em mL; corte e "trazido" de 0 mL não contam
 // v2.02 (CX-118): o copo trazido do Control (origem "control") só conta no corte efetivo; o de um corte que perdeu para
 // outro mais antigo (outro aparelho) fica de fora, porque aquela água já não é a do dia do corte
+// v2.05 (CX-126): ids que representam o mesmo consumo de um copo: para um copo trazido do Control, todas as cópias ativas
+// do mesmo dia (uma por aparelho que migrou); para os outros, só ele
+function dtAguaMesmoConsumo(agua,id){
+  const A=dtObj(agua),e=A[id];if(!e||e.off)return [];
+  if(e.origem!=="control")return [id];
+  return Object.values(A).filter(x=>x&&!x.off&&x.origem==="control"&&x.dia===e.dia).map(x=>x.id).sort();
+}
 // v2.04: se dois aparelhos trouxeram a água do Control para o mesmo corte, conta um só (o primeiro por id)
 function dtAguaDia(agua,dia){
   const desde=dtAguaDesde(agua),vivos=Object.values(dtObj(agua)).filter(e=>e&&!e.off&&+e.ml>0);
@@ -1713,9 +1737,12 @@ function dtPropostaLim(prop,atual,rule){
 // DIETA — registro de refeições. Grava só na tabela dieta_data; lê a control_data (select).
 // Chaves próprias: dieta_* (localStorage) e caches dieta-* (mesma origem do Control, Tracker e Painel).
 // ============================================================
-const APP_VERSION="2.04";
+const APP_VERSION="2.12";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+// CX-130/v2.12: mínimo por refeição com as casas que ele tem (até 3: o legado do Control pode ter mais de uma, 25,54);
+// inteiro continua inteiro (35), um decimal fica um (35,4)
+const fmtPu=v=>v==null||!isFinite(v)?"—":Number(v).toLocaleString("pt-BR",{minimumFractionDigits:0,maximumFractionDigits:3});
 const fmtN=(v,d=0)=>v==null||!isFinite(v)?"—":Number(v).toLocaleString("pt-BR",{minimumFractionDigits:d,maximumFractionDigits:d});
 const fmtG=v=>v==null||!isFinite(v)?"—":fmtN(v,Math.abs(v)<10&&Math.round(v*10)%10?1:0);
 // EV0.14 (CX-30, v1.53): proteína perto do limite do pulso — quando arredondar a inteiro cruzaria o limite (29,6 → "30"
@@ -1858,7 +1885,7 @@ const planoTem2=()=>!!dtPlanoNorm(DOC.plano).plantao;   // plantão com lista pr
 const protCtl=()=>dtProtGoal(CTL&&CTL.settings,CTL&&CTL.bio);
 // v1.02: dia passado usa a meta que valia nele (dtMetasEm, pelo histórico); hoje e adiante, as metas atuais
 function goals(d){const pc=protCtl(),M=d&&d<hoje()?dtMetasEm(DOC.hist,DOC.metas,d):DOC.metas,v=x=>+x>0?+x:null;
-  return {kcal:v(M.kcal),p:v(M.p),c:v(M.c),l:v(M.l),pulseG:pc.pulseG};}   // CX-24 (v1.40): a proteína é só a daqui (o Control e o Painel leem esta)
+  return {kcal:v(M.kcal),p:v(M.p),c:v(M.c),l:v(M.l),pulseG:dtPulsoEm(DOC.hist,DOC.metas,d||hoje(),pc.pulseG)};}   // EV4.1 (v2.10): o mínimo por refeição é daqui, com data   // CX-24 (v1.40): a proteína é só a daqui (o Control e o Painel leem esta)
 const mealName=R=>{const m=plan().find(x=>x.R===R);return m?m.nome:"Refeição "+String(R).slice(1);};
 const dayEntries=(d,R)=>(byDay().get(d)||[]).filter(e=>R==null||e.R===R);
 let dia=hoje();
@@ -1929,7 +1956,7 @@ function macCells(t,fib,o){const q=o||{};
   return `<span class="kc">${fmtN(t.kcal)}</span>${q.ok?`<span class="ok">${fmtG(t.p)}</span>`:q.lim?`<span${+t.p===0?' class="z"':""}>${fmtPG(t.p,q.lim)}</span>`:macCel(t.p)}${macCel(t.c)}${macCel(t.l)}${macCel(fib,q.parcial?"≥":"")}`;}
 const macHead=()=>`<div class="mg mhd" aria-hidden="true"><span></span><span><i>kcal</i></span><span class="hp"><i>P</i></span><span class="hc"><i>C</i></span><span class="hl"><i>G</i></span><span class="hf"><i>Fib</i></span></div>`;
 function macTotal(t,its,ok){const fs=dtFS(its,foodById);
-  return `<div class="mg mtot"><b>Total</b>${macCells(t,fs.n>fs.semFib?fs.fib:null,{parcial:fs.semFib>0,ok,lim:goals().pulseG})}</div>`;}
+  return `<div class="mg mtot"><b>Total</b>${macCells(t,fs.n>fs.semFib?fs.fib:null,{parcial:fs.semFib>0,ok,lim:goals(dia).pulseG})}</div>`;}
 // nome em dois tons: o alimento em destaque e a descrição da TACO ("peito, sem pele, grelhado") mais apagada
 const nomeLimpo=n=>String(n||"").replace(/\/\s*\d+\s*minutos?/gi,"").replace(/\s+/g," ").trim();
 function nomeHtml(n){const t=nomeLimpo(n),i=t.indexOf(",");return i<0?esc(t):`${esc(t.slice(0,i))}<span class="nq">${esc(t.slice(i))}</span>`;}
@@ -1994,9 +2021,13 @@ function aguaAdd(ml){
     save();render();});
   if(corte)aguaMigra();
 }
+// v2.05 (CX-126): apagar o copo trazido do Control apaga todas as cópias ativas dele naquele dia (dois aparelhos podem ter
+// trazido a mesma água para o mesmo corte; a leitura mostra uma só); o desfazer devolve todas
 function aguaApaga(id){
-  const e=DOC.agua[id];if(!e||e.off)return;const copia={...e};drop("agua",id);save();render();
-  toast("Apagado: "+fmtN(copia.ml)+" mL",()=>{put("agua",copia);save();render();});
+  const e=DOC.agua[id];if(!e||e.off)return;
+  const ids=dtAguaMesmoConsumo(DOC.agua,id),copias=ids.map(i=>({...DOC.agua[i]}));
+  ids.forEach(i=>drop("agua",i));save();render();
+  toast("Apagado: "+fmtN(e.ml)+" mL",()=>{copias.forEach(c=>put("agua",c));save();render();});
 }
 function aguaMetaIni(){const ini=dtAguaMetaIni(DOC.agua,DOC.hist,DOC.metas,CTL&&CTL.fmt===DT_CTL_FMT&&CTL.settings&&CTL.settings.waterTarget);if(ini){put("hist",ini);save();render();}}
 // a água que o Control tinha no dia do corte vira o registro "ctl-<dia>" (uma vez por corte; o mesmo id em qualquer aparelho)
@@ -2021,7 +2052,7 @@ function vHoje(){
   let h=`<section class="card sum" aria-label="Resumo do dia">
     <div class="ring">${ringSvg(G.kcal?T.kcal/G.kcal:0)}<div class="in">${G.kcal?`<small>${T.kcal>G.kcal?"acima":"faltam"}</small><b>${fmtN(Math.abs(G.kcal-T.kcal))}</b><small>kcal</small>`:`<small>comido</small><b>${fmtN(T.kcal)}</b><small>kcal</small>`}</div></div>
     <div class="mac">${macRow("Proteína",T.p,G.p,"var(--mp)",RT&&RT.p)}${macRow("Carboidrato",T.c,G.c,"var(--mc)",RT&&RT.c)}${macRow("Gordura",T.l,G.l,"var(--ml)",RT&&RT.l)}${macRow("Fibra",FS.fib,FR.fibMin,"var(--s3)",RT&&RT.fib,fibTxt)}</div>
-    <div class="sumfoot"><span>${G.kcal?`Comido <b>${fmtN(T.kcal)}</b> de <b>${fmtN(G.kcal)}</b>`:dia<hoje()?`<span class="muted">Sem meta de calorias neste dia</span>`:`<button class="lnk" data-act="goMetas">Definir meta de calorias</button>`}</span><span>Refeições ≥ ${fmtN(G.pulseG)} g P <b>${pulsos}</b>/${P.length}</span></div>
+    <div class="sumfoot"><span>${G.kcal?`Comido <b>${fmtN(T.kcal)}</b> de <b>${fmtN(G.kcal)}</b>`:dia<hoje()?`<span class="muted">Sem meta de calorias neste dia</span>`:`<button class="lnk" data-act="goMetas">Definir meta de calorias</button>`}</span><span>Refeições ≥ ${fmtPu(G.pulseG)} g P <b>${pulsos}</b>/${P.length}</span></div>
     <div class="sumfoot" style="border-top:0;padding-top:0"><span>${comp?`Dia <b style="font-family:inherit">fechado</b> · entra na meta adaptativa`:temReg?"Dia aberto":"Nada registrado"}</span>${temReg&&!comp?`<button class="lnk" data-act="completo">Fechar o dia</button>`:comp?`<button class="lnk" data-act="completo">Reabrir</button>`:""}</div>
   </section>`;
   h+=aguaCard();   // CX-27 (v2.00)
@@ -2272,7 +2303,7 @@ function openPorcao(f,ctx){
     const it=dtItem(f,por,q||0);
     el.querySelector("#pm").innerHTML=`<div><b>${fmtN(it.kcal)}</b><small>kcal</small></div><div><b style="color:var(--mp)">${fmtG(it.p)}</b><small>prot g</small></div><div><b style="color:var(--mc)">${fmtG(it.c)}</b><small>carb g</small></div><div><b style="color:var(--ml)">${fmtG(it.l)}</b><small>gord g</small></div>`;
     let nt="= "+fmtN(it.g)+" g";
-    if(!c.picker&&c.R){const ja=dtSum(dayEntries(c.dia||dia,c.R).filter(e=>!c.entry||e.id!==c.entry.id)),m=plan().find(x=>x.R===c.R),alvo=m&&m.prot?m.prot:goals().pulseG,fp=alvo-ja.p-it.p;
+    if(!c.picker&&c.R){const ja=dtSum(dayEntries(c.dia||dia,c.R).filter(e=>!c.entry||e.id!==c.entry.id)),m=plan().find(x=>x.R===c.R),alvo=m&&m.prot?m.prot:goals(c.dia||dia).pulseG,fp=alvo-ja.p-it.p;
       nt+=fp>0?" · faltam "+fmtG(fp)+" g de proteína em "+mealName(c.R).toLowerCase():" · "+mealName(c.R)+" chega a "+fmtPG(ja.p+it.p,alvo)+" g de proteína";}
     el.querySelector("#pn").textContent=nt;
     el.querySelector("#pok").disabled=!(q>0);
@@ -2577,7 +2608,7 @@ async function importaPlano(file){
 function restauraBackup(x){
   const b=dtBackupLe(x);if(!b.ok)return toast(b.erro);
   const n=b.n,qd=b.exportado?new Date(b.exportado):null,qdTxt=qd&&!isNaN(qd)?qd.toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"}):"data desconhecida";
-  const txt=fmtN(n.log)+" itens registrados em "+fmtN(n.dias)+" dias, "+n.pratos+" pratos, "+n.cardapio+" opções de cardápio, "+n.subs+" grupos de trocas, "+n.foods+" itens próprios e "+n.hist+" mudanças de meta";
+  const txt=fmtN(n.log)+" itens registrados em "+fmtN(n.dias)+" dias, "+n.pratos+" pratos, "+n.cardapio+" opções de cardápio, "+n.subs+" grupos de trocas, "+n.foods+" itens próprios, "+n.hist+" mudanças de meta e "+fmtN(n.agua||0)+(n.agua===1?" copo":" copos")+" de água";   // copos: CX-124
   if(!confirm("Restaurar o backup de "+qdTxt+(b.versao?" (Dieta v"+b.versao+")":"")+"?\n\nTraz "+txt+".\n\nTudo o que está no app agora é substituído, também na nuvem, inclusive o que foi registrado depois do backup. Os avisos deste aparelho não mudam."))return;
   const ant=JSON.parse(JSON.stringify(DOC));lsSet("dieta_doc_antes",ant);
   DOC=dtRestaura(DOC,b.doc,Date.now());DOCV++;save();render();
@@ -2674,7 +2705,7 @@ function vSemana(){
   if(pes.length)h+=`<section class="card"><h2>Peso</h2><div class="cs">do Control · 8 semanas · pontos = pesagens, linha = tendência</div>${chartPeso(pes,ate)}</section>`;
   // CX-13 (v1.41): cada dia com o plano dele (folga ou plantão); refeições com nomes diferentes ficam separadas
   const med=dtProtRefeicoes(Array.from({length:7},(_,i)=>{const d=dtAddDays(ate,-i),p={};dayEntries(d).forEach(e=>{p[e.R]=(p[e.R]||0)+(+e.p||0);});return {plano:plan(d),p};}));
-  h+=`<section class="card"><h2>Proteína por refeição</h2><div class="cs">média dos dias em que a refeição teve registro, nos últimos 7 · embaixo, em quantos dias ela teve de quantos estava no plano (folga e plantão separados pelo nome) · linha = ${fmtN(G.pulseG)} g</div>${chartProt(med,G.pulseG)}</section>`;
+  h+=`<section class="card"><h2>Proteína por refeição</h2><div class="cs">média dos dias em que a refeição teve registro, nos últimos 7 · embaixo, em quantos dias ela teve de quantos estava no plano (folga e plantão separados pelo nome) · linha = ${fmtPu(G.pulseG)} g</div>${chartProt(med,G.pulseG)}</section>`;
   return h;
 }
 // fibra e sódio (F6·O1): média dos dias completos dos últimos 7 e as barras de 14 dias
@@ -2761,6 +2792,8 @@ function vMais(){
     <div class="field"><label for="mC">Carboidrato (g)</label><input id="mC" inputmode="numeric" value="${inV(M.c)}"></div>
     <div class="field"><label for="mL">Gordura (g)</label><input id="mL" inputmode="numeric" value="${inV(M.l)}"></div></div>
     ${modo==="adaptativa"?`<div class="field"><label for="mR">Ritmo desejado do peso</label><select id="mR">${[-1,-0.75,-0.5,-0.25,0,0.25,0.5].map(r=>`<option value="${r}"${+(_mRitmo??M.ritmo)===r?" selected":""}>${r>0?"+":""}${fmtN(r,2)} % do peso por semana${r===0?" (manter)":""}</option>`).join("")}</select></div>`:""}
+    <div class="row2"><div class="field"><label for="mPu">Mínimo por refeição (g de proteína)</label><input id="mPu" inputmode="decimal" value="" placeholder="${fmtPu(goals(hoje()).pulseG)}"></div><div></div></div>
+    <div class="cs" style="margin:-4px 0 8px">Refeição com pelo menos isso de proteína conta como refeição com proteína. Vale da data em diante; o Control e o Painel usam este número (antes ele era ajustado no Control).</div>
     <div class="row2"><div class="field"><label for="mA">Água (mL por dia)</label><input id="mA" inputmode="numeric" value="" placeholder="${fmtN(aguaMeta(hoje()))}"></div>
     <div class="field"><label for="mAF">Água em um toque (mL)</label><input id="mAF" inputmode="numeric" value="${inV(M.aguaFav)}" placeholder="${fmtN(DT_AGUA.fav)}"></div></div>
     <div class="note${+M.p>0?"":" at"}">${+M.p>0?"Esta é a única meta de proteína do hub: o Control e o Painel usam este número (cada dia, a meta que valia nele).":"Sem meta de proteína: o Control e o Painel não julgam a proteína do dia até você definir uma aqui."}</div>
@@ -2917,10 +2950,20 @@ document.addEventListener("click",async e=>{
     const ag=$("#mA")&&$("#mA").value.trim()?dtAguaMetaMl($("#mA").value):undefined,af=$("#mAF")&&$("#mAF").value.trim()?dtAguaMl($("#mAF").value):null;
     if(ag===null)return toast("Confira a meta de água (mL, até "+fmtN(DT_AGUA.metaMax)+")");
     if($("#mAF")&&$("#mAF").value.trim()&&!af)return toast("Confira a água em um toque (mL)");
+    const pu=$("#mPu")&&$("#mPu").value.trim()?dtPulsoG($("#mPu").value):undefined;
+    if(pu===null)return toast("Confira o mínimo por refeição (g, de 1 a 99)");
+    // EV4.1 (v2.11, CX-129): a primeira definição do mínimo daqui sempre ganha data, mesmo igual ao valor de reserva
+    const puDefinido=Object.values(DOC.hist).some(x=>x&&!x.off&&"pulseG" in x)||dtPulsoG(DOC.metas.pulseG)!=null;
+    const puMudou=pu!==undefined&&(pu!==goals(hoje()).pulseG||!puDefinido);   // vale da data em diante, como as outras metas
     const agMudou=ag!==undefined&&ag!==aguaMeta(hoje());   // CX-27: a meta de água vale da data em diante, como as outras (pelo hist)
-    DOC.metas={...DOC.metas,modo:_mModo||DOC.metas.modo,kcal:v("#mK"),p:v("#mP"),c:v("#mC"),l:v("#mL"),ritmo:r?+r.value:(_mRitmo??DOC.metas.ritmo),
-      ...(ag!==undefined?{agua:ag}:{}),aguaFav:af,em:Date.now()};_mModo=null;_mRitmo=null;
-    put("hist",{id:uid(),de:hoje(),kcal:DOC.metas.kcal,p:DOC.metas.p,c:DOC.metas.c,l:DOC.metas.l,...(agMudou?{agua:ag}:{}),origem:"manual"});save();render();toast("Metas salvas");return;}
+    const novas={kcal:v("#mK"),p:v("#mP"),c:v("#mC"),l:v("#mL")};
+    // CX-128 (v2.11): os macros só entram na linha do hist quando mudaram; salvar só o mínimo (ou só a água) não inicia a
+    // vigência das metas alimentares (num histórico vazio, isso tiraria a meta dos dias anteriores)
+    const macMudou=["kcal","p","c","l"].some(k=>(novas[k]??null)!==(+DOC.metas[k]>0?+DOC.metas[k]:null));
+    DOC.metas={...DOC.metas,modo:_mModo||DOC.metas.modo,...novas,ritmo:r?+r.value:(_mRitmo??DOC.metas.ritmo),
+      ...(ag!==undefined?{agua:ag}:{}),...(pu!==undefined?{pulseG:pu}:{}),aguaFav:af,em:Date.now()};_mModo=null;_mRitmo=null;
+    if(macMudou||agMudou||puMudou)put("hist",{id:uid(),de:hoje(),...(macMudou?novas:{}),...(agMudou?{agua:ag}:{}),...(puMudou?{pulseG:pu}:{}),origem:"manual"});
+    save();render();toast("Metas salvas");return;}
   if(act==="editPlano"){openPlano();return;}
   if(act==="importar"){const f=$("#impFile");if(f){f.value="";f.click();}return;}
   if(act==="exportar"){exportarBackup();return;}
