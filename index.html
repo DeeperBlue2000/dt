@@ -292,7 +292,7 @@ svg.ch{display:block;width:100%;height:auto}
 <nav class="tabbar" aria-label="Telas"><div class="in" id="tabbar"></div></nav>
 <div id="layers"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="verFooter" hidden>Dieta · v1.53</div>
+<div id="verFooter" hidden>Dieta · v1.54</div>
 
 <!-- TACO (NEPA-UNICAMP, 4ª ed.) — gerado por scripts/taco.mjs, não editar à mão -->
 <script type="application/json" id="taco">[
@@ -1221,19 +1221,18 @@ function dtBackupLe(x){
 }
 function dtRestaura(atual,backup,nowMs){
   const A=dtDocNorm(atual),B=dtDocNorm(backup),o=dtDocNovo();
-  DT_COLS.forEach(c=>{
-    Object.entries(B[c]).forEach(([id,r])=>{if(r&&!r.off)o[c][id]={...r,em:nowMs};});
-    Object.entries(A[c]).forEach(([id,r])=>{if(!o[c][id]&&r&&!r.off)o[c][id]={id,off:true,em:nowMs};});
-  });
+  // EV0.16 (CX-40, v1.54): toda exclusão, do backup ou do aparelho, sai como lápide com em = agora, para vencer uma cópia
+  // ativa mais antiga na nuvem. Antes as lápides eram descartadas e a mescla trazia de volta o item apagado.
+  const restaMapa=(mb,ma)=>{const m={};
+    Object.entries(mb||{}).forEach(([id,r])=>{if(r)m[id]=r.off?{id,off:true,em:nowMs}:{...r,em:nowMs};});
+    Object.entries(ma||{}).forEach(([id,r])=>{if(!m[id]&&r)m[id]={id,off:true,em:nowMs};});return m;};
+  DT_COLS.forEach(c=>{o[c]=restaMapa(B[c],A[c]);});
   o.metas={...B.metas,em:nowMs};o.plano={...B.plano,em:B.plano.em?nowMs:0};
   o.push=A.push;o._syncTs=nowMs;o.v=Math.max(A.v,B.v);
   // EV0.3/EV0.13: o que esta versão não conhece fica. Se o backup traz a chave e ela é mapa de registros, vale como as coleções
   // conhecidas (registros do backup com em = agora, os que só existem aqui viram lápide); backup sem a chave mantém a do aparelho.
   const xa=dtExtras(A),xb=dtExtras(B);Object.assign(o,xa);
-  Object.keys(xb).forEach(k=>{if(dtEhMapa(xb[k])&&(!(k in xa)||dtEhMapa(xa[k]))){const m={};
-      Object.entries(xb[k]).forEach(([id,r])=>{if(!r.off)m[id]={...r,em:nowMs};});
-      Object.entries(xa[k]||{}).forEach(([id,r])=>{if(!m[id]&&!r.off)m[id]={id,off:true,em:nowMs};});o[k]=m;}
-    else o[k]=xb[k];});
+  Object.keys(xb).forEach(k=>{o[k]=dtEhMapa(xb[k])&&(!(k in xa)||dtEhMapa(xa[k]))?restaMapa(xb[k],xa[k]):xb[k];});
   return o;
 }
 function dtDocIgual(a,b){const s=d=>{const o=dtDocNorm(d);delete o._syncTs;return dtStable(o);};return s(a)===s(b);}
@@ -1486,7 +1485,7 @@ function dtPropostaLim(prop,atual,rule){
 // DIETA — registro de refeições. Grava só na tabela dieta_data; lê a control_data (select).
 // Chaves próprias: dieta_* (localStorage) e caches dieta-* (mesma origem do Control, Tracker e Painel).
 // ============================================================
-const APP_VERSION="1.53";
+const APP_VERSION="1.54";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtN=(v,d=0)=>v==null||!isFinite(v)?"—":Number(v).toLocaleString("pt-BR",{minimumFractionDigits:d,maximumFractionDigits:d});
