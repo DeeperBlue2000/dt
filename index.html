@@ -167,6 +167,11 @@ main{max-width:var(--w);margin:0 auto;padding:12px 12px 120px}
 .opt span{color:var(--muted)}
 .opt[aria-pressed=true]{border-color:var(--act);background:var(--act-bg)}
 .macts{display:flex;gap:4px 16px;flex-wrap:wrap;margin-top:4px}
+/* água (CX-27, v2.00) */
+.agua .ah{display:flex;align-items:center;gap:10px}.agua .ah .nm{font-weight:600}.agua .ah .v{font-family:'IBM Plex Mono',monospace;font-size:var(--fs-3);color:var(--muted)}.agua .ah .v b{color:var(--txt);font-weight:500}
+.agua .ah .sp{flex:1}.agua .bar{margin-top:8px}.agua .vols{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.agua .vols .b{flex:1;min-width:80px}
+.agua .livre{display:flex;gap:8px;margin-top:8px}.agua .livre input{flex:1;min-width:0;background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r-sm);padding:10px 12px;min-height:46px;font-size:var(--fs-4)}.agua .livre input:focus{border-color:var(--act);outline:none}
+.agua .ev{display:flex;align-items:center;gap:10px;min-height:44px;border-top:1px solid var(--line);font-size:var(--fs-3)}.agua .ev .mono{min-width:48px;color:var(--muted)}.agua .ev .sp{flex:1}
 .done-day{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;min-height:56px}
 .done-day .ck{width:24px;height:24px;border-radius:7px;border:1.5px solid var(--faint);display:grid;place-items:center;flex:none}
 .done-day:disabled{opacity:.6}
@@ -307,7 +312,7 @@ svg.ch{display:block;width:100%;height:auto}
 <nav class="tabbar" aria-label="Telas"><div class="in" id="tabbar"></div></nav>
 <div id="layers"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="verFooter" hidden>Dieta · v1.61</div>
+<div id="verFooter" hidden>Dieta · v2.04</div>
 
 <!-- TACO (NEPA-UNICAMP, 4ª ed.) — gerado por scripts/taco.mjs, não editar à mão -->
 <script type="application/json" id="taco">[
@@ -1302,8 +1307,8 @@ function dtUsual(byDay,R,dia,rule){
 // ---------- documento (tabela dieta_data) e mescla ----------
 // Coleções são mapas por id; cada registro tem `em` (ms). Apagar = lápide {id, off:true, em}. Na mescla vence o `em`
 // mais novo por id; lápides com mais de 90 dias somem.
-const DT_COLS=["foods","pratos","cardapio","subs","log","dias","hist"];
-const dtDocNovo=()=>({v:1,_syncTs:0,foods:{},pratos:{},cardapio:{},subs:{},log:{},dias:{},hist:{},metas:{em:0,modo:"fixa",kcal:null,p:null,c:null,l:null,ritmo:-0.5,checkin:null},
+const DT_COLS=["foods","pratos","cardapio","subs","log","dias","hist","agua"];   // agua: CX-27 (v2.00)
+const dtDocNovo=()=>({v:2,_syncTs:0,foods:{},pratos:{},cardapio:{},subs:{},log:{},dias:{},hist:{},agua:{},metas:{em:0,modo:"fixa",kcal:null,p:null,c:null,l:null,ritmo:-0.5,checkin:null},
   plano:{em:0,folga:[],plantao:null},
   push:{subs:{},cfg:{em:0,ceia:{on:false,hora:"22:30"}},agenda:{em:0,tz:0,itens:[]}}});
 // EV0.3 (CX-29, v1.52): chaves de topo que esta versão não conhece (coleções de uma versão mais nova) passam intactas
@@ -1361,7 +1366,7 @@ function dtBackupLe(x){
   const doc=dtDocNorm(o.dados),vivos=c=>Object.values(doc[c]).filter(r=>r&&!r.off).length;
   const dias=new Set(Object.values(doc.log).filter(e=>e&&!e.off&&e.dia).map(e=>e.dia)).size;
   return {ok:true,doc,versao:String(o.versao||""),exportado:String(o.exportado||""),
-    n:{log:vivos("log"),dias,pratos:vivos("pratos"),cardapio:vivos("cardapio"),subs:vivos("subs"),foods:Object.values(doc.foods).filter(r=>r&&!r.off&&r.por100).length,hist:vivos("hist")}};
+    n:{log:vivos("log"),dias,pratos:vivos("pratos"),cardapio:vivos("cardapio"),subs:vivos("subs"),foods:Object.values(doc.foods).filter(r=>r&&!r.off&&r.por100).length,hist:vivos("hist"),agua:vivos("agua")}};
 }
 function dtRestaura(atual,backup,nowMs){
   const A=dtDocNorm(atual),B=dtDocNorm(backup),o=dtDocNovo();
@@ -1434,14 +1439,21 @@ async function dtCtlFetch(client,userId,cache){
   const r1=await client.from("control_data").select("ts:data->_syncTs").eq("user_id",userId).maybeSingle();
   if(r1.error)throw r1.error;if(!r1.data)return null;
   const ts=r1.data.ts==null?null:String(r1.data.ts);
-  if(cache&&cache.settings&&cache.training&&ts!=null&&String(cache.ts)===ts)return {...cache,novo:false};
+  // v2.01 (CX-119): retrato de versão anterior (sem fmt 2, sem o waterTarget) é relido mesmo com o mesmo _syncTs
+  if(cache&&cache.fmt===DT_CTL_FMT&&cache.settings&&cache.training&&ts!=null&&String(cache.ts)===ts)return {...cache,novo:false};
   const r2=await client.from("control_data").select("settings:data->settings,bio:data->biometrics,glp1:data->glp1,tp:data->training->pattern,ta:data->training->anchor").eq("user_id",userId).maybeSingle();
   if(r2.error)throw r2.error;if(!r2.data)return null;
   return {...dtCtlPick(r2.data),ts,novo:true};
 }
+// CX-27 (v2.00): água que o Control tinha no dia do corte (lida uma vez, para trazer como registro "ctl-<dia>"). null = não deu.
+async function dtCtlAguaDia(client,userId,dia){
+  const r=await client.from("control_data").select("daily:data->daily").eq("user_id",userId).maybeSingle();
+  if(r.error)throw r.error;const d=dtObj(dtObj(r.data&&r.data.daily)[dia]);return Math.max(0,Math.round(+d.water||0));
+}
+const DT_CTL_FMT=2;   // formato do retrato do Control guardado em dieta_ctl (2 = com settings.waterTarget, v2.01)
 function dtCtlPick(raw){
   const s=dtObj(raw&&raw.settings),arr=a=>Array.isArray(a)?a:[];
-  return {settings:{meals:s.meals,mealPlan:s.mealPlan,protein:s.protein,goals:s.goals,currentPhase:s.currentPhase,currentPhaseType:s.currentPhaseType},
+  return {fmt:DT_CTL_FMT,settings:{meals:s.meals,mealPlan:s.mealPlan,protein:s.protein,goals:s.goals,currentPhase:s.currentPhase,currentPhaseType:s.currentPhaseType,waterTarget:s.waterTarget},   // waterTarget: meta de água inicial (CX-27, v2.00)
     training:{pattern:arr(raw&&raw.tp).map(String),anchor:typeof (raw&&raw.ta)==="string"?raw.ta:null},   // v1.00: só o ciclo, para o tipo do dia
     bio:arr(raw&&raw.bio).filter(b=>b&&b.weight!=null&&b.date).map(b=>({date:String(b.date),weight:+b.weight})),
     glp1:arr(raw&&raw.glp1).filter(g=>g&&g.date).map(g=>({date:String(g.date),drug:g.drug,doseMg:g.doseMg}))};
@@ -1605,12 +1617,84 @@ const dtProposta=(gasto,kg,ritmoPct,kcalKg)=>Math.round((gasto+(+ritmoPct||0)/10
 // Cada campo vale do registro que o traz até o próximo que o traz (registro só com kcal mantém os macros anteriores;
 // campo null = sem meta). Dia antes do primeiro registro: sem meta. Sem histórico nenhum: as metas atuais.
 function dtMetasEm(hist,metas,dia){
-  const h=Object.values(dtObj(hist)).filter(x=>x&&!x.off&&/^\d{4}-\d{2}-\d{2}$/.test(String(x.de||""))).sort((a,b)=>a.de<b.de?-1:a.de>b.de?1:(+a.em||0)-(+b.em||0));
+  // v2.02 (CX-123): registro só de água ({de, agua}) não é histórico de calorias e macros
+  const h=Object.values(dtObj(hist)).filter(x=>x&&!x.off&&/^\d{4}-\d{2}-\d{2}$/.test(String(x.de||""))&&["kcal","p","c","l"].some(k=>k in x)).sort((a,b)=>a.de<b.de?-1:a.de>b.de?1:(+a.em||0)-(+b.em||0));
   const M=dtObj(metas),pos=v=>+v>0?+v:null;
   if(!h.length)return {kcal:pos(M.kcal),p:pos(M.p),c:pos(M.c),l:pos(M.l),desde:null};
   const o={kcal:null,p:null,c:null,l:null,desde:null};
   for(const x of h){if(x.de>dia)break;o.desde=x.de;["kcal","p","c","l"].forEach(k=>{if(k in x)o[k]=pos(x[k]);});}
   return o;
+}
+// ---------- água (CX-27, v2.00; v2.01 CX-118 a CX-120) ----------
+// Desde a v2.00 o Dieta é o dono do registro de água a partir do corte. Tudo fica na coleção agua (mapa por id, mesclada
+// registro a registro pelo em, lápide ao apagar):
+//   copo:      {id, dia, ml, hora? "HH:MM", origem? "control", em}
+//   corte:     {id:"corte-<dia>", corte:"<dia>", em}  — gravado no primeiro copo; vale o MENOR corte ativo (dois aparelhos
+//              que começaram em dias diferentes ficam com o primeiro; desfazer o primeiro copo põe lápide no corte)
+//   trazido:   {id:"ctl-<dia>", dia, ml, origem:"control", em} — a água que o Control tinha no dia do corte (copo comum:
+//              pode ser apagado)
+//   migração:  {id:"mig-<dia>", mig:"<dia>", em} — a água do Control daquele corte já foi lida (uma vez); apagar o copo
+//              trazido não desfaz a marca, para não contar nem trazer de novo
+// A meta de água vale por data pelo hist ({de, agua}); metas.agua só vale sem histórico; metas.aguaFav = volume de um
+// toque. O Control e o Painel usam a mesma regra (dietaAguaCopia, aguaDoDia, aguaMetaEm no calc do Control).
+const DT_AGUA={fav:500,volumes:[250,500,750],max:5000,metaMax:20000,meta:4000};
+const dtDiaOk=s=>/^\d{4}-\d{2}-\d{2}$/.test(String(s||""));
+// copos válidos de um dia (por horário; sem horário, pela gravação) e o total em mL; corte e "trazido" de 0 mL não contam
+// v2.02 (CX-118): o copo trazido do Control (origem "control") só conta no corte efetivo; o de um corte que perdeu para
+// outro mais antigo (outro aparelho) fica de fora, porque aquela água já não é a do dia do corte
+// v2.04: se dois aparelhos trouxeram a água do Control para o mesmo corte, conta um só (o primeiro por id)
+function dtAguaDia(agua,dia){
+  const desde=dtAguaDesde(agua),vivos=Object.values(dtObj(agua)).filter(e=>e&&!e.off&&+e.ml>0);
+  const trazido=vivos.filter(e=>e.origem==="control"&&e.dia===desde).sort((a,b)=>String(a.id)<String(b.id)?-1:1)[0];
+  const es=vivos.filter(e=>e.dia===dia&&(e.origem!=="control"||e===trazido))
+    .sort((a,b)=>String(a.hora||"").localeCompare(String(b.hora||""))||(+a.em||0)-(+b.em||0));
+  return {ml:es.reduce((t,e)=>t+Math.round(+e.ml),0),eventos:es};
+}
+// volume de um copo: inteiro em mL, de 1 a DT_AGUA.max; meta do dia: de 1 a DT_AGUA.metaMax
+const dtInt=(v,max)=>{const t=String(v??"").replace(",",".").trim();if(!/^\d+(\.\d+)?$/.test(t))return null;const n=Math.round(+t);return n>0&&n<=max?n:null;};
+const dtAguaMl=v=>dtInt(v,DT_AGUA.max);
+const dtAguaMetaMl=v=>dtInt(v,DT_AGUA.metaMax);
+// corte vigente: o menor corte ativo da coleção (null = a água ainda é do Control)
+function dtAguaDesde(agua){let d=null;Object.values(dtObj(agua)).forEach(e=>{if(e&&!e.off&&dtDiaOk(e.corte)&&(!d||e.corte<d))d=e.corte;});return d;}
+// a água do Control do dia do corte já foi lida? (marca "mig-<corte>" ativa)
+// v2.04 (CX-118): cada aparelho grava ids próprios ("corte-<dia>-<sufixo>", "ctl-…", "mig-…", "agua-ini-…"): o desfazer
+// de um aparelho só põe lápide nos registros dele e nunca apaga o corte que outro aparelho fez no mesmo dia.
+// registro de corte que vale: o primeiro (por id) entre os ativos do corte efetivo; sufixo = o que vem depois de "corte-<dia>-"
+function dtAguaCorteRec(agua){const d=dtAguaDesde(agua);if(!d)return null;
+  return Object.values(dtObj(agua)).filter(e=>e&&!e.off&&e.corte===d).sort((a,b)=>String(a.id)<String(b.id)?-1:1)[0]||null;}
+const dtAguaSufixo=rec=>{const m=rec&&String(rec.id).match(/^corte-\d{4}-\d{2}-\d{2}-(.+)$/);return m?m[1]:"";};
+// a água do Control do dia do corte já foi lida? (alguma marca {mig: corte} ativa, de qualquer aparelho)
+const dtAguaMigrou=agua=>{const d=dtAguaDesde(agua);return !!d&&Object.values(dtObj(agua)).some(e=>e&&!e.off&&e.mig===d);};
+// quem guarda a água do dia: "dieta" a partir do corte; "control" antes dele ou sem corte
+const dtAguaFonte=(agua,dia)=>{const d=dtAguaDesde(agua);return d&&dia>=d?"dieta":"control";};
+// pode registrar água neste dia aqui? a partir do corte (até hoje); sem corte, só hoje (o primeiro copo define o corte)
+const dtAguaPode=(agua,dia,hoje)=>{const d=dtAguaDesde(agua);return d?dia>=d&&dia<=hoje:dia===hoje;};
+// Linhas de meta de água que valem (v2.03, CX-125): toda linha do hist com "agua", menos a meta automática
+// "agua-ini-<dia>" de um corte que perdeu para outro mais antigo (desde = corte efetivo). Ordem: data; no mesmo dia, a
+// automática antes das outras (uma meta escolhida aqui nunca perde para a automática, gravada antes ou depois) e então
+// a gravação.
+const dtAguaIni=x=>/^agua-ini-/.test(String(x&&x.id||""));
+function dtAguaHist(hist,desde){
+  return Object.values(dtObj(hist)).filter(x=>x&&!x.off&&dtDiaOk(x.de)&&"agua" in x&&(!dtAguaIni(x)||x.de===desde))
+    .sort((a,b)=>a.de<b.de?-1:a.de>b.de?1:(dtAguaIni(b)-dtAguaIni(a))||(+a.em||0)-(+b.em||0));
+}
+// v2.02/v2.03 (CX-122): meta inicial da água = a do Control na primeira leitura depois do corte, gravada com a data do
+// corte e id fixo "agua-ini-<corte>" (sem duplicar entre aparelhos). Cobre o intervalo do corte até a primeira meta
+// escolhida aqui depois dele; não é gravada se já há meta de água valendo no dia do corte (no hist, ou metas.agua sem hist).
+function dtAguaMetaIni(agua,hist,metas,ctlTarget){
+  const d=dtAguaDesde(agua),v=dtAguaMetaMl(ctlTarget);if(!d||!v)return null;
+  const h=dtAguaHist(hist,d);
+  if(h.some(x=>x.de<=d)||(!h.length&&+dtObj(metas).agua>0))return null;
+  const suf=dtAguaSufixo(dtAguaCorteRec(agua));
+  return {id:"agua-ini-"+d+(suf?"-"+suf:""),de:d,agua:v,origem:"control"};
+}
+// meta de água (mL) vigente no dia: a última linha válida (dtAguaHist) com de <= dia; sem nenhuma, metas.agua;
+// sem meta aqui, a do Control (waterTarget) e, sem ela, DT_AGUA.meta. desde = corte efetivo (dtAguaDesde).
+function dtAguaMetaEm(hist,metas,dia,hoje,ctlTarget,desde){
+  const pos=v=>+v>0?Math.round(+v):null,M=dtObj(metas),h=dtAguaHist(hist,desde);
+  let v=h.length?null:pos(M.agua);
+  for(const x of h){if(x.de>dia)break;v=pos(x.agua);}
+  return v||pos(ctlTarget)||DT_AGUA.meta;
 }
 // v1.14: ok:false quando proteína + gordura já passam das kcal (o carboidrato daria negativo); c fica 0 só para exibir
 function dtMacrosDe(kcal,p,fracL){const fl=fracL??0.25,l=Math.round(kcal*fl/9),resto=kcal-(+p||0)*4-l*9;return {l,c:Math.max(0,Math.round(resto/4)),ok:resto>=0};}
@@ -1629,7 +1713,7 @@ function dtPropostaLim(prop,atual,rule){
 // DIETA — registro de refeições. Grava só na tabela dieta_data; lê a control_data (select).
 // Chaves próprias: dieta_* (localStorage) e caches dieta-* (mesma origem do Control, Tracker e Painel).
 // ============================================================
-const APP_VERSION="1.61";
+const APP_VERSION="2.04";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtN=(v,d=0)=>v==null||!isFinite(v)?"—":Number(v).toLocaleString("pt-BR",{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -1820,6 +1904,7 @@ function removeEntry(id){
 }
 
 // ---------------- tela Hoje ----------------
+let aguaAberta=false;   // CX-27 (v2.00): linha de água expandida (só na tela)
 let selOpt={};   // opção escolhida no cardápio, por "dia|R" (v1.14: antes só por R e valia para qualquer data)
 function ringSvg(frac){const C=326.7,f=Math.max(0,Math.min(1,frac));
   return `<svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52" fill="none" stroke="#232830" stroke-width="11"/><circle cx="60" cy="60" r="52" fill="none" stroke="var(--act)" stroke-width="11" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${(C*(1-f)).toFixed(1)}"/></svg>`;}
@@ -1866,6 +1951,66 @@ function agoraCard(P,prox){
     <div class="btns">${btn}<button class="b" data-act="irRef" data-r="${R}">Ver opções e itens</button></div>
     ${faltam.length?`<div class="pend"><span>Sem registro:</span>${faltam.map(x=>`<button type="button" data-act="irRef" data-r="${x.R}">${esc(x.nome)}</button>`).join("")}</div>`:""}</section>`;
 }
+// ---------- água (CX-27, v2.00): linha compacta no Hoje; expandida, volumes, volume livre, os copos do dia e apagar ----------
+const L1=ml=>fmtN(ml/1000,1)+" L";
+const aguaFav=()=>dtAguaMl(DOC.metas.aguaFav)||DT_AGUA.fav;
+const aguaMeta=d=>dtAguaMetaEm(DOC.hist,DOC.metas,d,hoje(),CTL&&CTL.settings&&CTL.settings.waterTarget,dtAguaDesde(DOC.agua));
+function aguaCard(){
+  const desde=dtAguaDesde(DOC.agua),fonte=dtAguaFonte(DOC.agua,dia),pode=dtAguaPode(DOC.agua,dia,hoje());
+  if(fonte==="control"&&!pode)return `<section class="card agua" aria-label="Água"><div class="ah"><span class="nm">Água</span><span class="sp"></span></div><div class="cs">${desde?"Antes de "+diaTxt(desde)+" a água era registrada no Control; o total deste dia está lá.":"A água deste dia está no Control. O primeiro copo registrado aqui, hoje, passa o registro de água para o Dieta."}</div></section>`;
+  const A=dtAguaDia(DOC.agua,dia),meta=aguaMeta(dia),w=Math.min(100,A.ml/meta*100),fav=aguaFav();
+  let h=`<section class="card agua" aria-label="Água"><div class="ah"><span class="nm">Água</span><span class="v"><b>${L1(A.ml)}</b> / ${L1(meta)}</span><span class="sp"></span>
+    <button class="b" data-act="aguaAdd" data-ml="${fav}" aria-label="Adicionar ${fmtN(fav)} mL de água">+${fmtN(fav)} mL</button>
+    <button class="lnk" data-act="aguaAbre" aria-expanded="${aguaAberta}">${aguaAberta?"Fechar":"Mais"}</button></div>
+    <div class="bar"><i style="width:${w.toFixed(1)}%;background:var(--s1)"></i></div>`;
+  if(!desde)h+=`<div class="cs" style="margin-top:8px">O primeiro copo registrado aqui passa o registro de água para o Dieta a partir de hoje; a água de antes continua no Control.</div>`;
+  if(aguaAberta){
+    h+=`<div class="vols">${DT_AGUA.volumes.map(v=>`<button class="b" data-act="aguaAdd" data-ml="${v}">${fmtN(v)} mL</button>`).join("")}</div>
+      <div class="livre"><input id="aguaLivre" inputmode="numeric" placeholder="outro volume (mL)" aria-label="Outro volume de água em mL"><button class="b" data-act="aguaLivre">Adicionar</button></div>`;
+    h+=A.eventos.length?A.eventos.map(e=>`<div class="ev"><span class="mono">${esc(e.hora||"--:--")}</span><span class="mono">${fmtN(e.ml)} mL</span>${e.origem==="control"?`<span class="muted">trazido do Control</span>`:""}<span class="sp"></span><button class="lnk" data-act="aguaApaga" data-id="${esc(e.id)}" aria-label="Apagar ${fmtN(e.ml)} mL">Apagar</button></div>`).join("")
+      :`<div class="cs" style="margin-top:8px">Nenhum copo neste dia.</div>`;
+  }
+  return h+`</section>`;
+}
+// CX-120 (v2.01): o desfazer do primeiro copo tira o copo, o corte, a meta inicial e o que a migração trouxe (mesmo que
+// ela termine depois); a migração confere, ao voltar, se o corte ainda existe, e não mostra aviso próprio (não tira o desfazer)
+function aguaAdd(ml){
+  const n=dtAguaMl(ml);if(!n)return toast("Informe o volume em mL (até "+fmtN(DT_AGUA.max)+")");
+  if(!dtAguaPode(DOC.agua,dia,hoje()))return toast("A água deste dia fica no Control");
+  let corte=null,suf=null;
+  if(!dtAguaDesde(DOC.agua)){   // primeiro copo: o corte é hoje (ids com o sufixo deste aparelho, CX-118 v2.04)
+    corte=hoje();suf=uid();put("agua",{id:"corte-"+corte+"-"+suf,corte});
+    // CX-119: a meta começa com a do Control (sem limite de copo); sem o retrato do Control, nada é gravado e a meta
+    // continua a do Control quando ele for lido (dtAguaMetaEm), nunca um 4.000 silencioso
+    const ini=dtAguaMetaIni(DOC.agua,DOC.hist,DOC.metas,CTL&&CTL.settings&&CTL.settings.waterTarget);
+    if(ini)put("hist",ini);
+  }
+  const id=uid();put("agua",{id,dia,ml:n,hora:dia===hoje()?agoraHM():null});save();render();
+  toast("+"+fmtN(n)+" mL de água",()=>{
+    drop("agua",id);
+    if(corte){   // só os registros deste aparelho (sufixo próprio), também se gravados depois (sem rede no copo)
+      const fim="-"+corte+"-"+suf;drop("agua","corte"+fim);
+      [["hist","agua-ini"],["agua","ctl"],["agua","mig"]].forEach(([col,p])=>{const r=DOC[col][p+fim];if(r&&!r.off)drop(col,p+fim);});}
+    save();render();});
+  if(corte)aguaMigra();
+}
+function aguaApaga(id){
+  const e=DOC.agua[id];if(!e||e.off)return;const copia={...e};drop("agua",id);save();render();
+  toast("Apagado: "+fmtN(copia.ml)+" mL",()=>{put("agua",copia);save();render();});
+}
+function aguaMetaIni(){const ini=dtAguaMetaIni(DOC.agua,DOC.hist,DOC.metas,CTL&&CTL.fmt===DT_CTL_FMT&&CTL.settings&&CTL.settings.waterTarget);if(ini){put("hist",ini);save();render();}}
+// a água que o Control tinha no dia do corte vira o registro "ctl-<dia>" (uma vez por corte; o mesmo id em qualquer aparelho)
+let _aguaMigr=false;
+async function aguaMigra(){
+  const d=dtAguaDesde(DOC.agua),rec=dtAguaCorteRec(DOC.agua),c=sbClient();if(!d||!rec||dtAguaMigrou(DOC.agua)||_aguaMigr||!c||!USER)return;
+  _aguaMigr=true;
+  try{const ml=await dtCtlAguaDia(c,USER.id,d);
+    const r2=DOC.agua[rec.id];
+    if(!r2||r2.off||dtAguaDesde(DOC.agua)!==d||dtAguaMigrou(DOC.agua))return;   // o corte foi desfeito ou trocado enquanto lia
+    const suf=dtAguaSufixo(rec),fim="-"+d+(suf?"-"+suf:"");
+    if(ml>0)put("agua",{id:"ctl"+fim,dia:d,ml,hora:null,origem:"control"});put("agua",{id:"mig"+fim,mig:d});save();render();
+  }catch(e){}finally{_aguaMigr=false;}
+}
 function vHoje(){
   const P=plan(),G=goals(dia),es=dayEntries(dia),T=dtSum(es);
   const Rs=P.map(m=>m.R);es.forEach(e=>{if(!Rs.includes(e.R))Rs.push(e.R);});
@@ -1879,6 +2024,7 @@ function vHoje(){
     <div class="sumfoot"><span>${G.kcal?`Comido <b>${fmtN(T.kcal)}</b> de <b>${fmtN(G.kcal)}</b>`:dia<hoje()?`<span class="muted">Sem meta de calorias neste dia</span>`:`<button class="lnk" data-act="goMetas">Definir meta de calorias</button>`}</span><span>Refeições ≥ ${fmtN(G.pulseG)} g P <b>${pulsos}</b>/${P.length}</span></div>
     <div class="sumfoot" style="border-top:0;padding-top:0"><span>${comp?`Dia <b style="font-family:inherit">fechado</b> · entra na meta adaptativa`:temReg?"Dia aberto":"Nada registrado"}</span>${temReg&&!comp?`<button class="lnk" data-act="completo">Fechar o dia</button>`:comp?`<button class="lnk" data-act="completo">Reabrir</button>`:""}</div>
   </section>`;
+  h+=aguaCard();   // CX-27 (v2.00)
   const ontem=dtAddDays(dia,-1);
   // só a próxima refeição sem registro leva o botão azul; as outras ficam discretas
   const iA=dia===hoje()?Math.max(0,P.findIndex(m=>m.R===curMeal())):0,prox=(P.slice(iA).find(m=>!dayEntries(dia,m.R).length)||{}).R;
@@ -2615,6 +2761,8 @@ function vMais(){
     <div class="field"><label for="mC">Carboidrato (g)</label><input id="mC" inputmode="numeric" value="${inV(M.c)}"></div>
     <div class="field"><label for="mL">Gordura (g)</label><input id="mL" inputmode="numeric" value="${inV(M.l)}"></div></div>
     ${modo==="adaptativa"?`<div class="field"><label for="mR">Ritmo desejado do peso</label><select id="mR">${[-1,-0.75,-0.5,-0.25,0,0.25,0.5].map(r=>`<option value="${r}"${+(_mRitmo??M.ritmo)===r?" selected":""}>${r>0?"+":""}${fmtN(r,2)} % do peso por semana${r===0?" (manter)":""}</option>`).join("")}</select></div>`:""}
+    <div class="row2"><div class="field"><label for="mA">Água (mL por dia)</label><input id="mA" inputmode="numeric" value="" placeholder="${fmtN(aguaMeta(hoje()))}"></div>
+    <div class="field"><label for="mAF">Água em um toque (mL)</label><input id="mAF" inputmode="numeric" value="${inV(M.aguaFav)}" placeholder="${fmtN(DT_AGUA.fav)}"></div></div>
     <div class="note${+M.p>0?"":" at"}">${+M.p>0?"Esta é a única meta de proteína do hub: o Control e o Painel usam este número (cada dia, a meta que valia nele).":"Sem meta de proteína: o Control e o Painel não julgam a proteína do dia até você definir uma aqui."}</div>
     <div class="btns col"><button class="b pri" data-act="salvaMetas">Salvar metas</button><button class="b" data-act="distribuir">Calcular carboidrato e gordura pelo resto</button></div></section>`;
   // plano do dia (v1.00): o Dieta é o dono; o Control lê daqui
@@ -2710,6 +2858,10 @@ document.addEventListener("click",async e=>{
   const act=a.dataset.act,R=a.dataset.r,id=a.dataset.id;
   if(act==="back"){back();return;}
   if(act==="add"){openAdd(R);return;}
+  if(act==="aguaAdd"){aguaAdd(+a.dataset.ml);return;}
+  if(act==="aguaAbre"){aguaAberta=!aguaAberta;render();return;}
+  if(act==="aguaLivre"){const x=$("#aguaLivre");aguaAdd(x?x.value:"");return;}
+  if(act==="aguaApaga"){aguaApaga(id);return;}
   if(act==="scan"&&ADD&&ADD.lote){openScan(ADD.R);return;}   // v1.30: no lote o leitor abre por cima e o produto vai para a lista
   if(act==="scan"){if(topLayer())back(()=>openScan(R||ADD&&ADD.R||curMeal()));else openScan(R||curMeal());return;}
   if(act==="ent"){const en=DOC.log[id];if(en)openPorcao(foodById(en.ref)||{id:en.ref,nome:en.nome,fonte:"meu",por100:en.g>0?{kcal:en.kcal*100/en.g,p:en.p*100/en.g,c:en.c*100/en.g,l:en.l*100/en.g}:{}},{R:en.R,dia:en.dia,entry:en});return;}
@@ -2762,8 +2914,13 @@ document.addEventListener("click",async e=>{
   if(act==="manter"){DOC.metas={...DOC.metas,checkin:dtIsoWeek(hoje()),em:Date.now()};put("hist",{id:uid(),de:hoje(),kcal:DOC.metas.kcal,origem:"mantida"});save();render();toast("Meta mantida nesta semana");return;}
   if(act==="distribuir"){const k=num($("#mK").value),p=num($("#mP").value);if(!(k>0)||!(p>0))return toast("Preencha calorias e proteína");const ml=dtMacrosDe(k,p);$("#mC").value=ml.c;$("#mL").value=ml.l;toast("Gordura 25% das calorias; carboidrato com o resto");return;}
   if(act==="salvaMetas"){const v=s=>{const x=num($(s).value);return x>0?Math.round(x):null;};const r=$("#mR");
-    DOC.metas={...DOC.metas,modo:_mModo||DOC.metas.modo,kcal:v("#mK"),p:v("#mP"),c:v("#mC"),l:v("#mL"),ritmo:r?+r.value:(_mRitmo??DOC.metas.ritmo),em:Date.now()};_mModo=null;_mRitmo=null;
-    put("hist",{id:uid(),de:hoje(),kcal:DOC.metas.kcal,p:DOC.metas.p,c:DOC.metas.c,l:DOC.metas.l,origem:"manual"});save();render();toast("Metas salvas");return;}
+    const ag=$("#mA")&&$("#mA").value.trim()?dtAguaMetaMl($("#mA").value):undefined,af=$("#mAF")&&$("#mAF").value.trim()?dtAguaMl($("#mAF").value):null;
+    if(ag===null)return toast("Confira a meta de água (mL, até "+fmtN(DT_AGUA.metaMax)+")");
+    if($("#mAF")&&$("#mAF").value.trim()&&!af)return toast("Confira a água em um toque (mL)");
+    const agMudou=ag!==undefined&&ag!==aguaMeta(hoje());   // CX-27: a meta de água vale da data em diante, como as outras (pelo hist)
+    DOC.metas={...DOC.metas,modo:_mModo||DOC.metas.modo,kcal:v("#mK"),p:v("#mP"),c:v("#mC"),l:v("#mL"),ritmo:r?+r.value:(_mRitmo??DOC.metas.ritmo),
+      ...(ag!==undefined?{agua:ag}:{}),aguaFav:af,em:Date.now()};_mModo=null;_mRitmo=null;
+    put("hist",{id:uid(),de:hoje(),kcal:DOC.metas.kcal,p:DOC.metas.p,c:DOC.metas.c,l:DOC.metas.l,...(agMudou?{agua:ag}:{}),origem:"manual"});save();render();toast("Metas salvas");return;}
   if(act==="editPlano"){openPlano();return;}
   if(act==="importar"){const f=$("#impFile");if(f){f.value="";f.click();}return;}
   if(act==="exportar"){exportarBackup();return;}
@@ -2795,8 +2952,10 @@ async function refresh(manual){
   const u=await sbUser();USER=u?{id:u.id,email:u.email||""}:null;
   if(!u){renderSub();if(manual)toast("Entre com o link de acesso primeiro");if(cur==="mais")render();return;}
   let ctlErr=false;
-  try{const r=await dtCtlFetch(c,u.id,CTL);if(r&&r.novo){CTL={ts:r.ts,settings:r.settings,training:r.training,bio:r.bio,glp1:r.glp1};lsSet("dieta_ctl",CTL);DOCV++;render();}}catch(e){ctlErr=true;}
+  try{const r=await dtCtlFetch(c,u.id,CTL);if(r&&r.novo){CTL={ts:r.ts,fmt:r.fmt,settings:r.settings,training:r.training,bio:r.bio,glp1:r.glp1};lsSet("dieta_ctl",CTL);DOCV++;render();}}catch(e){ctlErr=true;}
   await docSync();_lido=Date.now();renderSub();if(cur==="mais")render();
+  aguaMigra();   // CX-27 (v2.00): se o corte foi feito sem rede, traz agora a água do Control daquele dia
+  aguaMetaIni();   // CX-122 (v2.02): e grava a meta inicial com a data do corte, se ainda faltar
   if(manual)toast(_syncConf?"Outro aparelho gravou ao mesmo tempo — os dados ficam aqui e vão na próxima tentativa":_syncErr||ctlErr?"Sem conexão — os dados ficam no aparelho e vão depois":"Sincronizado");
   clearTimeout(_refT);_refT=setTimeout(()=>refresh(false),REFRESH_MS);
 }
