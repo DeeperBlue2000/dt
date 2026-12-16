@@ -312,7 +312,7 @@ svg.ch{display:block;width:100%;height:auto}
 <nav class="tabbar" aria-label="Telas"><div class="in" id="tabbar"></div></nav>
 <div id="layers"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="verFooter" hidden>Dieta · v2.23</div>
+<div id="verFooter" hidden>Dieta · v2.31</div>
 
 <!-- TACO (NEPA-UNICAMP, 4ª ed.) — gerado por scripts/taco.mjs, não editar à mão -->
 <script type="application/json" id="taco">[
@@ -1104,6 +1104,12 @@ function dtProtRefeicoes(dias){
   return [...g.values()].map(x=>({nome:x.nome,v:dtMean(x.vs),n:x.vs.length,de:x.de}));
 }
 // dias marcados como completos sem nenhum registro vivo (CX-10, v1.31): voltam a abertos a cada gravação
+// ---------- "Como foi o plano?" (EV4.3, CX-32, v2.30) ----------
+// Avaliação do dia, opcional e à parte do diário completo: dias[dia].aval ∈ on (No plano) · partial (Parcial) · off (Fora) ·
+// refeed (Refeed); null ou ausente = sem avaliação. Fechar ou reabrir o dia não mexe nela; nunca é inferida das calorias.
+// O Control lê (dietaAval) e usa quando não há avaliação feita lá.
+const DT_AVAL=[["on","No plano"],["partial","Parcial"],["off","Fora"],["refeed","Refeed"]];
+const dtAval=(dias,dia)=>{const d=dtObj(dias)[dia];return d&&!d.off&&DT_AVAL.some(x=>x[0]===d.aval)?d.aval:null;};
 function dtDiasVazios(dias,log){
   const com=new Set();Object.values(log||{}).forEach(e=>{if(e&&!e.off&&e.dia)com.add(e.dia);});
   return Object.values(dias||{}).filter(d=>d&&!d.off&&d.completo&&d.id&&!com.has(d.id)).map(d=>d.id);
@@ -1760,7 +1766,7 @@ function dtPropostaLim(prop,atual,rule){
 // DIETA — registro de refeições. Grava só na tabela dieta_data; lê a control_data (select).
 // Chaves próprias: dieta_* (localStorage) e caches dieta-* (mesma origem do Control, Tracker e Painel).
 // ============================================================
-const APP_VERSION="2.23";
+const APP_VERSION="2.31";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 // CX-130/v2.12: mínimo por refeição com as casas que ele tem (até 3: o legado do Control pode ter mais de uma, 25,54);
@@ -1812,7 +1818,7 @@ let DOC=dtDocNorm(lsGet("dieta_doc",null)),DOCV=0;
 let CTL=lsGet("dieta_ctl",null);          // retrato do Control: {ts, settings, training, bio, glp1} (training desde a v1.14: o ciclo, para folga/plantão)
 let _pushT=null;
 function save(){pushAgendaAtual();
-  dtDiasVazios(DOC.dias,DOC.log).forEach(d=>put("dias",{id:d,completo:false}));   // CX-10 (v1.31): dia sem registro não fica "completo"
+  dtDiasVazios(DOC.dias,DOC.log).forEach(d=>put("dias",{...DOC.dias[d],id:d,completo:false}));   // EV4.3: a avaliação fica   // CX-10 (v1.31): dia sem registro não fica "completo"
   DOC._syncTs=Date.now();DOCV++;const ok=lsSet("dieta_doc",DOC),era=_lsFalha;_lsFalha=!ok;lsSet("dieta_pend",true);clearTimeout(_pushT);_pushT=setTimeout(docSync,1500);
   if(!ok){avisoFalha();renderSub();}else if(era)renderSub();return ok;}
 function put(col,rec){rec.em=Date.now();DOC[col][rec.id]=rec;return rec;}
@@ -2137,6 +2143,10 @@ function vHoje(){
     h+=`</section>`;
   });
   h+=`<button type="button" class="done-day" id="fechaDia" data-act="completo" aria-pressed="${comp}"${temReg?"":" disabled"}><span class="ck">${comp?svg("ok"):""}</span><span>Registrei tudo deste dia<small>${temReg?"Só os dias completos entram na meta adaptativa":"Registre ao menos um alimento para fechar o dia"}</small></span></button>`;
+  {const av=dtAval(DOC.dias,dia);   // EV4.3 (CX-32): "Como foi o plano?", opcional e à parte do diário completo
+    h+=`<section class="card" aria-label="Como foi o plano"><div class="mh"><span class="nm">Como foi o plano?</span><span class="sp"></span><span class="muted" style="font-size:var(--fs-2)">opcional</span></div>
+      <div class="seg" role="group" aria-label="Como foi o plano">${DT_AVAL.map(([v,n])=>`<button type="button" data-act="aval" data-v="${v}" aria-pressed="${av===v}">${n}</button>`).join("")}</div>
+      <div class="cs" style="margin-top:6px">${av?"Toque de novo na escolhida para limpar. ":""}A avaliação é à parte do diário: dá para anotar tudo e ter saído do plano, ou seguir o plano e ainda faltar lançar uma refeição. O Control usa esta resposta quando não houver uma feita lá.</div></section>`;}
   if(dia===hoje()&&!es.length&&dayEntries(ontem).length)h+=`<p style="text-align:center"><button class="lnk" data-act="copiaDia">Copiar o dia de ontem inteiro</button></p>`;
   return h;
 }
@@ -2991,7 +3001,12 @@ document.addEventListener("click",async e=>{
   if(act==="editPrato"){const p=DOC.pratos[id];if(p)openPrato(p,"prato");return;}
   if(act==="novaOpt"){const n=cardapioDe(R,null).length;openPrato({R,nome:String.fromCharCode(65+n)+" · ",itens:[]},"cardapio");return;}
   if(act==="editOpt"){const o=DOC.cardapio[id];if(o)openPrato(o,"cardapio");return;}
-  if(act==="completo"){if(!dayEntries(dia).length)return toast("Registre ao menos um alimento para fechar o dia");const c=DOC.dias[dia],v=!(c&&!c.off&&c.completo);put("dias",{id:dia,completo:v});save();render();if(v)toast("Dia marcado como completo");return;}
+  if(act==="completo"){if(!dayEntries(dia).length)return toast("Registre ao menos um alimento para fechar o dia");const c=DOC.dias[dia],v=!(c&&!c.off&&c.completo);put("dias",{...(c&&!c.off?c:{}),id:dia,completo:v});save();render();if(v)toast("Dia marcado como completo");return;}   // EV4.3: reabrir mantém a avaliação
+  if(act==="aval"){const d0=dia,c=DOC.dias[d0],v=a.dataset.v||null,cur=dtAval(DOC.dias,d0),nv=v===cur?null:v;   // tocar na escolhida limpa
+    put("dias",{...(c&&!c.off?c:{completo:false}),id:d0,aval:nv});save();render();
+    // CX-140 (v2.31): o desfazer volta só a avaliação, na data em que ela foi feita, com o estado atual do resto (fechado ou aberto)
+    toast(nv?"Plano: "+DT_AVAL.find(x=>x[0]===nv)[1].toLowerCase():"Avaliação do plano limpa",()=>{const at=DOC.dias[d0];
+      put("dias",{...(at&&!at.off?at:{completo:false}),id:d0,aval:cur});save();render();});return;}
   if(act==="goMetas"){goView("mais");setTimeout(()=>{const m=$("#mK");if(m)m.focus();},60);return;}
   if(act==="aceitar"){const ck=checkin();   // v1.14: refaz a conta; o número do botão só serve para conferir
     if(!ck.aceitavel||DOC.metas.checkin===ck.wk){render();return toast("A proposta não pode ser aplicada agora");}
