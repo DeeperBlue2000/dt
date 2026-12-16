@@ -312,7 +312,7 @@ svg.ch{display:block;width:100%;height:auto}
 <nav class="tabbar" aria-label="Telas"><div class="in" id="tabbar"></div></nav>
 <div id="layers"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="verFooter" hidden>Dieta · v2.31</div>
+<div id="verFooter" hidden>Dieta · v2.32</div>
 
 <!-- TACO (NEPA-UNICAMP, 4ª ed.) — gerado por scripts/taco.mjs, não editar à mão -->
 <script type="application/json" id="taco">[
@@ -921,6 +921,24 @@ svg.ch{display:block;width:100%;height:auto}
 // ---------------- datas ----------------
 const hubDia=ms=>{const d=new Date(ms);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");};
 const hubDiaMais=(dia,n)=>{const [y,m,d]=dia.split("-").map(Number);return hubDia(new Date(y,m-1,d+n,12).getTime());};
+
+const hubDiaValido=d=>typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&hubDiaMais(d,0)===d;
+
+// ---------------- atalhos entre os apps (EV3.4, CX-34) ----------------
+// Endereço "#chave=valor&chave=valor" (valores com encodeURIComponent), lido por cada app ao abrir: Dieta #dia=&R=,
+// Tracker #sessao=, Painel #estoque=, Control #v=&dia= (a volta para a tela e a data de onde saiu). Mesma origem: os
+// caminhos são relativos. O retorno do link de acesso do Supabase (access_token…) nunca é tratado como atalho.
+const HUB_APPS={control:"../op/",tracker:"../trckz/",dieta:"../dt/",painel:"../pnl/"};
+function hubAtalhoLe(hash){
+  const h=String(hash||"").replace(/^#/,"");if(!h.includes("=")||/(^|&)(access_token|refresh_token|error|error_code|type)=/.test(h))return null;
+  const o={};for(const p of h.split("&")){const i=p.indexOf("=");if(i<1)continue;try{o[decodeURIComponent(p.slice(0,i))]=decodeURIComponent(p.slice(i+1));}catch(e){}}
+  return Object.keys(o).length?o:null;
+}
+function hubAtalho(app,params){
+  const base=HUB_APPS[app];if(!base)return null;
+  const q=Object.keys(params||{}).filter(k=>params[k]!=null&&params[k]!=="").map(k=>encodeURIComponent(k)+"="+encodeURIComponent(params[k])).join("&");
+  return base+(q?"#"+q:"");
+}
 
 // ---------------- medidor de uso (EV1.2, Q3 e Q58) ----------------
 // Mede o tempo em primeiro plano com toque no último minuto, por dia e por contexto (tela). Fica só no aparelho
@@ -1766,7 +1784,7 @@ function dtPropostaLim(prop,atual,rule){
 // DIETA — registro de refeições. Grava só na tabela dieta_data; lê a control_data (select).
 // Chaves próprias: dieta_* (localStorage) e caches dieta-* (mesma origem do Control, Tracker e Painel).
 // ============================================================
-const APP_VERSION="2.31";
+const APP_VERSION="2.32";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 // CX-130/v2.12: mínimo por refeição com as casas que ele tem (até 3: o legado do Control pode ter mais de uma, 25,54);
@@ -3050,7 +3068,23 @@ $("#dNext").onclick=()=>{if(dia<hoje()){dia=dtAddDays(dia,1);render();}};
 $("#hTtl").onclick=()=>{if(cur==="hoje"&&dia!==hoje()){dia=hoje();render();}};
 $("#scanBtn").onclick=()=>openScan(curMeal());
 document.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.matches(".field input"))e.target.blur();});
-window.addEventListener("hashchange",()=>{const v=location.hash.slice(1);if(VIEWS.some(x=>x[0]===v)&&v!==cur)goView(v);});
+// EV3.4 (v2.32, CX-34): atalho de outro app (hubAtalho): #dia=AAAA-MM-DD&R=R3 abre o Hoje nesse dia e rola até a refeição.
+// Data inválida ou futura abre hoje; refeição fora do plano do dia rola para o topo; os dois casos avisam. true = era atalho.
+function atalhoAbre(){
+  const p=hubAtalhoLe(location.hash);if(!p||(p.dia==null&&p.R==null))return false;
+  if(LAYERS.length){backTo(0,()=>atalhoVai(p));return true;}   // janela aberta: fecha pelo histórico (como o voltar) e segue
+  atalhoVai(p);return true;
+}
+function atalhoVai(p){
+  let aviso="";
+  if(p.dia!=null){if(hubDiaValido(p.dia)&&p.dia<=hoje())dia=p.dia;else{dia=hoje();aviso="Data do atalho inválida: abri hoje";}}
+  cur="hoje";_mModo=null;_mRitmo=null;history.replaceState({lay:0},"","#hoje");render();
+  const el=p.R!=null&&document.getElementById("ref-"+p.R);
+  if(el){el.scrollIntoView({block:"start"});const b=el.querySelector("button");if(b)b.focus({preventScroll:true});}
+  else{window.scrollTo(0,0);if(p.R!=null&&!aviso)aviso="Sem a refeição "+String(p.R).replace(/^R/,"")+" no plano de "+diaTxt(dia);}
+  if(aviso)toast(aviso);
+}
+window.addEventListener("hashchange",()=>{if(atalhoAbre())return;const v=location.hash.slice(1);if(VIEWS.some(x=>x[0]===v)&&v!==cur)goView(v);});
 
 // ---------------- Supabase ----------------
 const SB_URL="https://ggsevlxwqcbybuybeibz.supabase.co";
@@ -3104,7 +3138,7 @@ window.addEventListener("online",()=>{if(USER)refresh(false);});
 
 // ---------------- boot ----------------
 history.replaceState({lay:0},"",location.href);   // recarregar não pode herdar a marca de uma camada aberta antes
-render();
+if(!atalhoAbre())render();   // EV3.4: aberto por um atalho de outro app
 loadSbLib();
 if("serviceWorker" in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register("./sw.js").catch(()=>{});
 // PWA: manifest e ícone gerados aqui (como no Control): prato com o anel de calorias
