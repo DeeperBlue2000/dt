@@ -312,7 +312,7 @@ svg.ch{display:block;width:100%;height:auto}
 <nav class="tabbar" aria-label="Telas"><div class="in" id="tabbar"></div></nav>
 <div id="layers"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="verFooter" hidden>Dieta · v2.44</div>
+<div id="verFooter" hidden>Dieta · v2.45</div>
 
 <!-- TACO (NEPA-UNICAMP, 4ª ed.) — gerado por scripts/taco.mjs, não editar à mão -->
 <script type="application/json" id="taco">[
@@ -1795,7 +1795,7 @@ function dtPropostaLim(prop,atual,rule){
 // DIETA — registro de refeições. Grava só na tabela dieta_data; lê a control_data (select).
 // Chaves próprias: dieta_* (localStorage) e caches dieta-* (mesma origem do Control, Tracker e Painel).
 // ============================================================
-const APP_VERSION="2.44";
+const APP_VERSION="2.45";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 // CX-130/v2.12: mínimo por refeição com as casas que ele tem (até 3: o legado do Control pode ter mais de uma, 25,54);
@@ -3080,7 +3080,8 @@ document.addEventListener("click",async e=>{
   if(act==="refHoje"){diaMan(hoje());render();window.scrollTo(0,0);return;}
   if(act==="refPlantao"){dia=diaRef();_diaAuto=true;render();window.scrollTo(0,0);return;}
   if(act==="copiaDia"){const oy=dayEntries(dtAddDays(dia,-1));if(!oy.length)return;const porR=new Map();oy.forEach(e=>{if(!porR.has(e.R))porR.set(e.R,[]);porR.get(e.R).push(dtTpl(e));});
-    const grpIds=[];porR.forEach((its,Rr)=>{its.forEach((t,i)=>{const nid=uid()+Rr+i;grpIds.push(nid);DOC.log[nid]={...t,id:nid,dia,R:Rr,em:Date.now()+grpIds.length};});});save();render();
+    // CX-154 (v2.45): hora real e, no plantão, o dia do calendário, como em addEntries (EV7.4)
+    const grpIds=[],hr=horaReal(dia);porR.forEach((its,Rr)=>{its.forEach((t,i)=>{const nid=uid()+Rr+i;grpIds.push(nid);DOC.log[nid]={...t,id:nid,dia,R:Rr,...hr,em:Date.now()+grpIds.length};});});save();render();
     toast("Dia de ontem copiado · "+grpIds.length+" itens",()=>{grpIds.forEach(x=>drop("log",x));save();render();});return;}
   if(act==="moveRef"){openMoveRef(R);return;}
   if(act==="salvaPrato"){const its=dayEntries(dia,R).map(dtTpl);openPrato({nome:mealName(R),tipo:"refeicao",itens:its},"prato");return;}
