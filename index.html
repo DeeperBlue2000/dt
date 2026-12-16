@@ -312,7 +312,7 @@ svg.ch{display:block;width:100%;height:auto}
 <nav class="tabbar" aria-label="Telas"><div class="in" id="tabbar"></div></nav>
 <div id="layers"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="verFooter" hidden>Dieta · v2.32</div>
+<div id="verFooter" hidden>Dieta · v2.44</div>
 
 <!-- TACO (NEPA-UNICAMP, 4ª ed.) — gerado por scripts/taco.mjs, não editar à mão -->
 <script type="application/json" id="taco">[
@@ -1525,7 +1525,8 @@ function dtPlanoLista(a){
 }
 function dtPlanoNorm(p){
   const o=dtObj(p),f=dtPlanoLista(o.folga),t=Array.isArray(o.plantao)?dtPlanoLista(o.plantao):null;
-  return {em:f.length?+o.em||0:0,folga:f,plantao:t&&t.length?t:null};
+  const s=dtHora(o.saida);   // EV7.4 (v2.40): saída do plantão, no dia seguinte (vazio = DT_SAIDA_PADRAO)
+  return {em:f.length?+o.em||0:0,folga:f,plantao:t&&t.length?t:null,...(s?{saida:s}:{})};
 }
 // tipo do dia pelo ciclo do Control (training.pattern e anchor, só leitura; mesma conta do rawPlan de lá): a posição
 // de plantão é "plantao", o resto "folga". Sem âncora lida: null (o app usa a folga).
@@ -1534,6 +1535,16 @@ function dtDiaTipo(tr,dia){
   if(!ok(T.anchor)||!ok(dia))return null;
   const n=p.length,i=((dtDiff(T.anchor,dia)%n)+n)%n;
   return dtNorm(p[i]).slice(0,5)==="plant"?"plantao":"folga";
+}
+// EV7.4 (Q26, v2.40): dia de referência. No dia seguinte a um dia de plantão, entre 00:00 e a saída do plantão
+// (padrão 07:00, ajustável no Plano do dia: DOC.plano.saida), o que se registra pertence ao dia do plantão. A conta
+// sugere esse dia (o app deixa trocar à mão) e o horário corrido nele ("01:30" vira "25:30", para a refeição da vez e
+// o ritmo). Sem o ciclo do Control, sem horário ou fora da janela, o dia do calendário. Registros antigos não mudam.
+const DT_SAIDA_PADRAO="07:00";
+function dtDiaRef(tr,diaCal,hm,saida){
+  const h=dtHora(hm),s=dtHora(saida)||DT_SAIDA_PADRAO,out={dia:diaCal,hm:h,plantao:false,saida:s};
+  if(!h||h>=s||dtDiaTipo(tr,dtAddDays(diaCal,-1))!=="plantao")return out;
+  return {dia:dtAddDays(diaCal,-1),hm:(+h.slice(0,2)+24)+h.slice(2),plantao:true,saida:s};
 }
 // refeições do dia: o plano do Dieta no tipo do dia (plantão sem lista própria usa a folga); sem plano, o do Control
 function dtPlano(plano,tipo,settings){
@@ -1784,7 +1795,7 @@ function dtPropostaLim(prop,atual,rule){
 // DIETA — registro de refeições. Grava só na tabela dieta_data; lê a control_data (select).
 // Chaves próprias: dieta_* (localStorage) e caches dieta-* (mesma origem do Control, Tracker e Painel).
 // ============================================================
-const APP_VERSION="2.32";
+const APP_VERSION="2.44";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 // CX-130/v2.12: mínimo por refeição com as casas que ele tem (até 3: o legado do Control pode ter mais de uma, 25,54);
@@ -1935,7 +1946,37 @@ function goals(d){const pc=protCtl(),M=d&&d<hoje()?dtMetasEm(DOC.hist,DOC.metas,
   return {kcal:v(M.kcal),p:v(M.p),c:v(M.c),l:v(M.l),pulseG:dtPulsoEm(DOC.hist,DOC.metas,d||hoje(),pc.pulseG)};}   // EV4.1 (v2.10): o mínimo por refeição é daqui, com data   // CX-24 (v1.40): a proteína é só a daqui (o Control e o Painel leem esta)
 const mealName=R=>{const m=plan().find(x=>x.R===R);return m?m.nome:"Refeição "+String(R).slice(1);};
 const dayEntries=(d,R)=>(byDay().get(d)||[]).filter(e=>R==null||e.R===R);
-let dia=hoje();
+// EV7.4 (Q26, v2.40): o dia de agora pode ser o do plantão que começou ontem (dtDiaRef). _diaAuto = o dia foi o sugerido
+// (não escolhido à mão); só então o app acompanha a sugestão sozinho (passou da saída, o Control chegou).
+const plSaida=()=>dtPlanoNorm(DOC.plano).saida||DT_SAIDA_PADRAO;
+const agoraRef=()=>dtDiaRef(CTL&&CTL.training,hoje(),agoraHM(),plSaida());
+const diaRef=()=>agoraRef().dia;
+// horário de agora no dia d: o corrido no dia de referência, o do relógio no dia do calendário (escolhido à mão), senão null
+const hmDe=d=>{const A=agoraRef();return d===A.dia?A.hm:d===hoje()?agoraHM():null;};
+let dia=diaRef(),_diaAuto=true;
+// CX-152/153 (v2.41): a escolha à mão (setas, "Registrar em hoje", atalho com data) vale até a virada do calendário
+// (_diaManHoje); refTick (a cada 15 s e ao voltar ao app) acompanha a virada sem interação: no automático, passa ao dia
+// de referência; nos dois, redesenha quando muda o estado de agora (plantão, dia do calendário, saída: _refSig).
+let _diaManHoje=null,_refSig="";
+const refSig=()=>{const A=agoraRef();return A.dia+"|"+A.plantao+"|"+A.saida+"|"+hoje();};
+function diaMan(d){dia=d;_diaAuto=false;_diaManHoje=hoje();}
+function refTick(){
+  refExpira();
+  if(cur==="hoje"&&!LAYERS.length&&((_diaAuto&&dia!==diaRef())||refSig()!==_refSig))render();
+}
+// antes de gravar algo no dia da tela: no automático, o dia certo de agora (passou da saída sem a tela ter mudado)
+// CX-155 (v2.44): a escolha à mão vence na virada do calendário; conferido antes de qualquer gravação, não só no render
+function refExpira(){if(!_diaAuto&&_diaManHoje!==hoje())_diaAuto=true;}
+function refAntes(){refExpira();if(cur==="hoje"&&_diaAuto&&!LAYERS.length&&dia!==diaRef()){dia=diaRef();render();return true;}return false;}
+// CX-152 (v2.42): ação do Hoje (Comi esta, O de sempre, Copiar de ontem, Copiar o dia…) tocada num dia automático que já
+// virou: nada é gravado; a tela vai para o dia certo e pede um novo toque (o dia da ação é o que se vê). Água segue a
+// regra própria (aguaAdd grava no dia certo); destinos escolhidos à mão (_diaAuto false) não mudam.
+// CX-152 (v2.43): rede de segurança na gravação. Uma janela (adicionar, código de barras, porção, conferência, estimativa)
+// aberta no dia automático leva esse dia; se ele venceu enquanto a janela estava aberta, a refeição não é gravada ali:
+// aviso e nada muda (ao fechar a janela, o Hoje passa ao dia certo). Dia escolhido à mão não é tocado.
+function refVencido(d){refExpira();return _diaAuto&&d===dia&&dia!==diaRef();}
+function refBloqueio(){toast("O dia de agora mudou: nada foi gravado em "+diaTxt(dia)+". Registre de novo no dia certo.");}
+const REF_PASSA=new Set(["aguaAdd","aguaLivre","refHoje","refPlantao","back"]);
 let cur=["hoje","pratos","semana","mais"].includes(location.hash.slice(1))?location.hash.slice(1):"hoje";
 // EV1.2 (v1.60): medidor de uso (bloco hub-comum). Só neste aparelho (dieta_uso); vai no backup; nunca vai para a nuvem.
 const USO=hubUsoInicia("dieta_uso",()=>LAYERS.length?cur+"·janela":cur);
@@ -1959,20 +2000,28 @@ window.addEventListener("popstate",()=>{
   while(LAYERS.length>alvo){const l=LAYERS.pop();l.el.remove();try{l.onClose&&l.onClose();}catch(e){}}
   if(!LAYERS.length)document.body.classList.remove("noscroll");
   const fs=_afterPop;_afterPop=[];fs.forEach(f=>f());
+  if(!LAYERS.length)refTick();   // CX-152 (v2.43): fechou a última janela, o Hoje confere o dia de agora
 });
 const topLayer=()=>LAYERS.length?LAYERS[LAYERS.length-1].el:null;
 
 // ---------------- registrar ----------------
+// EV7.4 (Q26, v2.40): registro feito agora no dia de agora (o do plantão de ontem, dtDiaRef, ou o do calendário) guarda a
+// hora real e, quando o dia é outro, o dia do calendário (diaReal). Registro para outro dia não leva hora. Quem soma
+// continua pelo campo dia: a refeição entra uma vez, no dia de referência.
+function horaReal(d){return hmDe(d)?{hora:agoraHM(),...(d!==hoje()?{diaReal:hoje()}:{})}:{};}
 function addEntries(R,itens,d,msg){
   // EV4.2: alimento detalhado substitui a estimativa da refeição (o desfazer devolve a estimativa e tira os alimentos)
+  if(!d)refAntes();   // CX-152: registro no dia da tela, conferido com o relógio
   const dd=d||dia;
+  if(refVencido(dd)){refBloqueio();return false;}
   // CX-136 (v2.22): estimativa copiada para uma refeição que já tem (ou vai ter) alimento não entra: os alimentos têm precedência
   const temDet=itens.some(t=>!dtEhEst(t))||Object.values(DOC.log).some(e=>e&&!e.off&&!dtEhEst(e)&&e.dia===dd&&e.R===R);
   if(temDet&&itens.some(dtEhEst)){itens=itens.filter(t=>!dtEhEst(t));if(!itens.length){toast(mealNameEm(R,dd)+" já tem alimentos: a estimativa não vale lá e não foi copiada");return;}}
   const ests=itens.some(t=>!dtEhEst(t))?Object.values(DOC.log).filter(e=>e&&!e.off&&dtEhEst(e)&&e.dia===dd&&e.R===R).map(e=>({...e})):[];
   ests.forEach(e=>drop("log",e.id));
   const grp=uid(),ids=[],t0=Date.now();
-  itens.forEach((t,i)=>{const id=uid()+i;ids.push(id);DOC.log[id]={...dtTpl(t),id,dia:d||dia,R,grp,em:t0+i};});
+  const hr=horaReal(dd);
+  itens.forEach((t,i)=>{const id=uid()+i;ids.push(id);DOC.log[id]={...dtTpl(t),id,dia:dd,R,grp,...hr,em:t0+i};});
   itens.forEach(t=>{if(t.ref&&!t.ref.startsWith("p:")&&t.pu)setFoodMeta(t.ref,{ultima:{q:t.q,pu:t.pu}});});
   save();render();refreshAddHead();
   const tot=dtSum(itens);
@@ -1986,7 +2035,8 @@ function openEst(R,d,entry){
   setTimeout(()=>{const x=el.querySelector("#estG");if(x)x.focus();},50);
   el.querySelector("#estOk").onclick=()=>{const g=dtEstG(el.querySelector("#estG").value);if(!g)return toast("Informe os gramas de proteína (até 300)");
     if(entry){const ant={...DOC.log[entry.id]};put("log",{...ant,p:g});save();back(()=>{render();toast("Estimativa: "+fmtPu(g)+" g",()=>{put("log",ant);save();render();});});return;}
-    const id=uid();put("log",{id,dia:d,R,grp:uid(),ref:DT_EST,nome:"Estimativa de proteína",q:1,u:"est",pu:null,g:0,p:g});save();
+    if(refVencido(d)){refBloqueio();back(()=>render());return;}   // CX-152
+    const id=uid();put("log",{id,dia:d,R,grp:uid(),...horaReal(d),ref:DT_EST,nome:"Estimativa de proteína",q:1,u:"est",pu:null,g:0,p:g});save();
     back(()=>{render();toast(mealName(R)+" · "+fmtPu(g)+" g de proteína (estimativa)",()=>{drop("log",id);save();render();});});};
   const dl=el.querySelector("#estDel");if(dl)dl.onclick=()=>{back(()=>removeEntry(entry.id));};
 }
@@ -2009,9 +2059,9 @@ function macRow(nome,v,meta,cor,rit,metaTxt){
 }
 // ritmo de hoje pelas refeições do plano e a primeira opção do cardápio de cada uma (null fora de hoje)
 function ritmoHoje(P){
-  if(dia!==hoje())return null;const t=tipoDe(dia),its={};
+  const hm=hmDe(dia);if(!hm)return null;const t=tipoDe(dia),its={};
   P.forEach(m=>{const o=cardapioDe(m.R,t)[0];if(o)its[m.R]=o.itens;});
-  return dtRitmo(P,its,agoraHM());
+  return dtRitmo(P,its,hm);
 }
 // tabela de macros da refeição (v1.11): colunas fixas kcal · P · C · G · Fib, alinhadas entre os itens e o total.
 // O cabeçalho leva a cor de cada macro (a mesma das barras do resumo); os números ficam neutros, zero apagado,
@@ -2036,7 +2086,7 @@ function itemsList(es,act){
 function agoraCard(P,prox){
   if(!prox)return "";const m=P.find(x=>x.R===prox);if(!m)return "";
   const R=m.R,ops=cardapioDe(R),sel=ops.find(o=>o.id===selOpt[dia+"|"+R])||ops[0],faltam=P.filter(x=>x.R!==R&&!dayEntries(dia,x.R).length);
-  const k=dia===hoje()?"Agora":"Falta registrar";let corpo,btn;
+  const k=hmDe(dia)?"Agora":"Falta registrar";let corpo,btn;
   if(sel){const its=optItens(R,sel),t=dtSum(its);corpo=`<div class="d">${esc(sel.nome)}${ops.length>1?` <span class="muted">· ${ops.length} opções</span>`:""}<small>${fmtN(t.kcal)} kcal · ${fmtG(t.p)} g P · ${fmtG(t.c)} g C · ${fmtG(t.l)} g G</small></div>`;
     btn=`<button class="b pri" data-act="comiOpt" data-r="${R}" data-id="${esc(sel.id)}">Comi esta</button>`;}
   else{const u=dtUsual(byDay(),R,dia);if(u){const t=dtSum(u.itens);corpo=`<div class="d">O de sempre<small>${fmtN(t.kcal)} kcal · ${fmtG(t.p)} g P</small></div>`;btn=`<button class="b pri" data-act="comiUsual" data-r="${R}">Comi isso</button>`;}
@@ -2069,6 +2119,7 @@ function aguaCard(){
 // CX-120 (v2.01): o desfazer do primeiro copo tira o copo, o corte, a meta inicial e o que a migração trouxe (mesmo que
 // ela termine depois); a migração confere, ao voltar, se o corte ainda existe, e não mostra aviso próprio (não tira o desfazer)
 function aguaAdd(ml){
+  refAntes();   // CX-152
   const n=dtAguaMl(ml);if(!n)return toast("Informe o volume em mL (até "+fmtN(DT_AGUA.max)+")");
   if(!dtAguaPode(DOC.agua,dia,hoje()))return toast("A água deste dia fica no Control");
   let corte=null,suf=null;
@@ -2079,7 +2130,7 @@ function aguaAdd(ml){
     const ini=dtAguaMetaIni(DOC.agua,DOC.hist,DOC.metas,CTL&&CTL.settings&&CTL.settings.waterTarget);
     if(ini)put("hist",ini);
   }
-  const id=uid();put("agua",{id,dia,ml:n,hora:dia===hoje()?agoraHM():null});save();render();
+  const id=uid();put("agua",{id,dia,ml:n,hora:null,...horaReal(dia)});save();render();
   toast("+"+fmtN(n)+" mL de água",()=>{
     drop("agua",id);
     if(corte){   // só os registros deste aparelho (sufixo próprio), também se gravados depois (sem rede no copo)
@@ -2109,6 +2160,13 @@ async function aguaMigra(){
     if(ml>0)put("agua",{id:"ctl"+fim,dia:d,ml,hora:null,origem:"control"});put("agua",{id:"mig"+fim,mig:d});save();render();
   }catch(e){}finally{_aguaMigr=false;}
 }
+// EV7.4 (Q26): na janela depois do plantão, o Hoje diz em que dia o registro entra e deixa trocar
+function refNota(){
+  const A=agoraRef();if(!A.plantao)return "";
+  if(dia===A.dia)return `<div class="note" id="refNota">Plantão que começou ontem: até ${A.saida}, o que você registrar entra neste dia, com a hora real. <button class="lnk" data-act="refHoje">Registrar em hoje</button></div>`;
+  if(dia===hoje())return `<div class="note" id="refNota">Ainda no plantão de ontem? Até ${A.saida}, o registro pode ir para o dia do plantão. <button class="lnk" data-act="refPlantao">Voltar ao plantão</button></div>`;
+  return "";
+}
 function vHoje(){
   const P=plan(),G=goals(dia),es=dayEntries(dia),T=dtSum(es),KD=dtKcalDesc(es);   // KD: EV4.2, calorias desconhecidas (estimativa)
   const Rs=P.map(m=>m.R);es.forEach(e=>{if(!Rs.includes(e.R))Rs.push(e.R);});
@@ -2116,7 +2174,7 @@ function vHoje(){
   const RT=ritmoHoje(P),FS=dtFS(es,foodById),FR=DT_FS_REF;
   const fibTxt=` / ${fmtN(FR.fibMin)}–${fmtN(FR.fibMax)} g${FS.semFib?` <span class="nq">· ${FS.semFib} sem dado</span>`:""}`;
   const temReg=es.length>0,comp=temReg&&!!(DOC.dias[dia]&&!DOC.dias[dia].off&&DOC.dias[dia].completo);   // CX-10 (v1.31): dia vazio não se fecha
-  let h=`<section class="card sum" aria-label="Resumo do dia">
+  let h=refNota()+`<section class="card sum" aria-label="Resumo do dia">
     <div class="ring">${ringSvg(G.kcal&&!KD?T.kcal/G.kcal:0)}<div class="in">${KD?`<small>calorias</small><b>—</b><small>desconhecidas</small>`:G.kcal?`<small>${T.kcal>G.kcal?"acima":"faltam"}</small><b>${fmtN(Math.abs(G.kcal-T.kcal))}</b><small>kcal</small>`:`<small>comido</small><b>${fmtN(T.kcal)}</b><small>kcal</small>`}</div></div>
     <div class="mac">${macRow("Proteína",T.p,G.p,"var(--mp)",RT&&RT.p)}${macRow("Carboidrato",T.c,G.c,"var(--mc)",RT&&RT.c)}${macRow("Gordura",T.l,G.l,"var(--ml)",RT&&RT.l)}${macRow("Fibra",FS.fib,FR.fibMin,"var(--s3)",RT&&RT.fib,fibTxt)}</div>
     <div class="sumfoot"><span>${KD?`<span class="muted">Calorias desconhecidas</span>`:G.kcal?`Comido <b>${fmtN(T.kcal)}</b> de <b>${fmtN(G.kcal)}</b>`:dia<hoje()?`<span class="muted">Sem meta de calorias neste dia</span>`:`<button class="lnk" data-act="goMetas">Definir meta de calorias</button>`}</span><span>Refeições ≥ ${fmtPu(G.pulseG)} g P <b>${pulsos}</b>/${P.length}</span></div>
@@ -2126,7 +2184,7 @@ function vHoje(){
   h+=aguaCard();   // CX-27 (v2.00)
   const ontem=dtAddDays(dia,-1);
   // só a próxima refeição sem registro leva o botão azul; as outras ficam discretas
-  const iA=dia===hoje()?Math.max(0,P.findIndex(m=>m.R===curMeal())):0,prox=(P.slice(iA).find(m=>!dayEntries(dia,m.R).length)||{}).R;
+  const iA=hmDe(dia)?Math.max(0,P.findIndex(m=>m.R===curMeal())):0,prox=(P.slice(iA).find(m=>!dayEntries(dia,m.R).length)||{}).R;
   h+=agoraCard(P,prox);   // CX-11 (v1.41): a refeição da vez em um toque, e as que faltam pelo nome
   Rs.forEach(R=>{const bp=R===prox?"b pri":"b";
     const m=P.find(x=>x.R===R)||{R,nome:"Refeição "+R.slice(1),hora:"",prot:null},me=dayEntries(dia,R),t=dtSum(me);
@@ -2165,7 +2223,7 @@ function vHoje(){
     h+=`<section class="card" aria-label="Como foi o plano"><div class="mh"><span class="nm">Como foi o plano?</span><span class="sp"></span><span class="muted" style="font-size:var(--fs-2)">opcional</span></div>
       <div class="seg" role="group" aria-label="Como foi o plano">${DT_AVAL.map(([v,n])=>`<button type="button" data-act="aval" data-v="${v}" aria-pressed="${av===v}">${n}</button>`).join("")}</div>
       <div class="cs" style="margin-top:6px">${av?"Toque de novo na escolhida para limpar. ":""}A avaliação é à parte do diário: dá para anotar tudo e ter saído do plano, ou seguir o plano e ainda faltar lançar uma refeição. O Control usa esta resposta quando não houver uma feita lá.</div></section>`;}
-  if(dia===hoje()&&!es.length&&dayEntries(ontem).length)h+=`<p style="text-align:center"><button class="lnk" data-act="copiaDia">Copiar o dia de ontem inteiro</button></p>`;
+  if(hmDe(dia)&&!es.length&&dayEntries(ontem).length)h+=`<p style="text-align:center"><button class="lnk" data-act="copiaDia">Copiar o dia de ontem inteiro</button></p>`;
   return h;
 }
 // Mover ou copiar a refeição inteira (F9·Q10, v1.20): todos os itens de uma vez, para outra refeição e outra data (até hoje).
@@ -2636,7 +2694,7 @@ function openPrato(rec,kind){
 // Só refeições e horários, para folga e plantão. O que se come fica nos pratos e no cardápio.
 function openPlano(){
   const PN=dtPlanoNorm(DOC.plano),cp=l=>l.map(m=>({R:m.R,nome:m.nome,hora:m.hora}));
-  const E={folga:cp(PN.em?PN.folga:dtMealPlan(CTL&&CTL.settings)),plantao:PN.plantao?cp(PN.plantao):null},S={t:"folga"};
+  const E={folga:cp(PN.em?PN.folga:dtMealPlan(CTL&&CTL.settings)),plantao:PN.plantao?cp(PN.plantao):null,saida:PN.saida||DT_SAIDA_PADRAO},S={t:"folga"};
   const el=openLayer(`<div class="lh"><button class="ib gh" data-act="back" aria-label="Voltar">${svg("esq")}</button><div style="flex:1"><div class="t">Plano do dia</div><div class="s">Refeições e horários · folga e plantão</div></div></div>
     <div class="lb"><div class="seg" id="plSeg" role="group" aria-label="Tipo de dia"><button type="button" data-t="folga" aria-pressed="true">Folga</button><button type="button" data-t="plantao" aria-pressed="false">Plantão</button></div>
     <div id="plBody"></div>
@@ -2649,17 +2707,21 @@ function openPlano(){
     if(L){x+=`<div class="card" style="padding:4px 12px">`+L.map((m,i)=>{const p=dtPlanoProt(DOC.cardapio,m.R,t);
         return `<div class="pl-it"><b class="mono">${m.R}</b><input data-i="${i}" data-f="nome" value="${esc(m.nome)}" placeholder="Nome" aria-label="Nome da ${m.R}" autocomplete="off"><input data-i="${i}" data-f="hora" type="time" value="${esc(m.hora)}" aria-label="Horário da ${m.R}"></div>${p?`<div class="pl-p">cardápio: ${fmtN(p)} g de proteína</div>`:""}`;}).join("")+`</div>
       <div class="macts">${L.length<8?`<button class="lnk" id="plAdd">${svg("mais1")}Refeição</button>`:""}${L.length>1?`<button class="lnk dn" id="plDel">Tirar a ${L[L.length-1].R}</button>`:""}</div>`;}
+    // EV7.4 (Q26, v2.40): até esta hora do dia seguinte, o registro entra no dia do plantão (com troca no Hoje)
+    if(t==="plantao")x+=`<div class="field" style="margin-top:12px"><label for="plSai">Saída do plantão (no dia seguinte)</label><input id="plSai" type="time" value="${esc(E.saida)}"></div>
+      <div class="note">Até essa hora, o que você registrar no dia seguinte ao plantão entra no dia do plantão, com a hora real. No Hoje dá para trocar.</div>`;
     el.querySelector("#plBody").innerHTML=x;
   };
   draw();
   el.querySelector("#plSeg").addEventListener("click",e=>{const b=e.target.closest("[data-t]");if(!b)return;S.t=b.dataset.t;el.querySelectorAll("#plSeg button").forEach(x=>x.setAttribute("aria-pressed",x===b));draw();});
-  el.addEventListener("input",e=>{const i=e.target.dataset?e.target.dataset.i:null;if(i==null||!lista())return;lista()[+i][e.target.dataset.f]=e.target.value;});
-  el.addEventListener("change",e=>{if(e.target.id==="plIg"){E.plantao=e.target.checked?null:cp(E.folga);draw();}});
+  el.addEventListener("input",e=>{if(e.target.id==="plSai"){E.saida=e.target.value;return;}const i=e.target.dataset?e.target.dataset.i:null;if(i==null||!lista())return;lista()[+i][e.target.dataset.f]=e.target.value;});
+  el.addEventListener("change",e=>{if(e.target.id==="plSai"){E.saida=e.target.value;return;}if(e.target.id==="plIg"){E.plantao=e.target.checked?null:cp(E.folga);draw();}});
   el.querySelector("#plBody").addEventListener("click",e=>{const L=lista();if(!L)return;
     if(e.target.closest("#plAdd")){L.push({R:"R"+(L.length+1),nome:"",hora:""});draw();}
     if(e.target.closest("#plDel")){L.pop();draw();}});
   el.querySelector("#plSave").onclick=()=>{
     for(const L of [E.folga,E.plantao].filter(Boolean))if(L.some(m=>m.hora&&!dtHora(m.hora)))return toast("Confira os horários");
+    if(!dtHora(E.saida))return toast("Confira a saída do plantão");
     const ant=JSON.parse(JSON.stringify(DOC.plano)),n=dtPlanoNorm({...E,em:Date.now()});
     if(!n.em)return toast("O plano precisa de ao menos uma refeição");
     DOC.plano=n;save();render();back(()=>toast("Plano salvo · o Control lê daqui",()=>{DOC.plano={...ant,em:Date.now()};save();render();}));
@@ -2676,7 +2738,7 @@ async function importaPlano(file){
   if(!confirm("Importar "+txt+"?"+(r.erros.length?"\n\nFicam de fora: "+r.erros.join("; "):"")+"\n\nRegistros com o mesmo id são substituídos."))return;
   const ant={foods:{},pratos:{},cardapio:{},plano:JSON.parse(JSON.stringify(DOC.plano)),metas:{...DOC.metas}};let hid=null;
   [["foods",r.foods],["pratos",r.pratos],["cardapio",r.cardapio]].forEach(([c,l])=>l.forEach(rec=>{ant[c][rec.id]=DOC[c][rec.id]||null;put(c,JSON.parse(JSON.stringify(rec)));}));
-  if(r.plano)DOC.plano={...r.plano,em:Date.now()};
+  if(r.plano)DOC.plano={...(DOC.plano&&DOC.plano.saida?{saida:DOC.plano.saida}:{}),...r.plano,em:Date.now()};   // EV7.4: o arquivo não traz a saída
   // metas: entram como meta fixa (o modo adaptativo continua, se estiver ligado) e ficam no histórico como manuais
   if(r.metas){DOC.metas={...DOC.metas,...r.metas,em:Date.now()};hid=uid();put("hist",{id:hid,de:hoje(),...r.metas,origem:"manual"});}
   save();render();
@@ -2885,6 +2947,7 @@ function vMais(){
   const lin=l=>l.map(m=>`<div class="pl-l"><span class="mono">${esc(m.hora||"--:--")}</span><span>${esc(m.nome)}</span>${m.prot?`<span class="mono muted">${fmtN(m.prot)} g P</span>`:""}</div>`).join("");
   h+=`<section class="card" id="plano"><h2>Plano do dia</h2><div class="cs">${PN.em?"Refeições e horários ficam aqui, e o Control lê este plano. O que entra em cada refeição fica nos pratos e no cardápio.":"Ainda vem do Control. Ao salvar aqui, o plano passa a ser do Dieta e o Control passa a ler daqui."}</div>
     <div class="pl-h">Folga</div>${lin(pf)}${pp?`<div class="pl-h">Plantão</div>${lin(pp)}`:PN.em?`<div class="cs" style="margin-top:8px">No plantão, o mesmo plano.</div>`:""}
+    <div class="cs" style="margin-top:8px">Saída do plantão: <span class="mono">${esc(plSaida())}</span> do dia seguinte (até essa hora, o registro entra no dia do plantão).</div>
     <div class="cs" style="margin-top:8px">${temPlantao()?"Hoje é dia de "+(tipoDe(hoje())==="plantao"?"plantão":"folga")+" pelo ciclo do Control.":"Sem o ciclo do Control (entre com a conta abaixo), todo dia usa o plano da folga."}</div>
     <button class="b wide" data-act="editPlano" style="margin-top:10px">Editar o plano</button></section>`;
   // conta
@@ -2933,7 +2996,7 @@ function exportarBackup(){const b=new Blob([JSON.stringify({app:"Dieta",versao:A
 const VIEWS=[["hoje","Hoje"],["pratos","Pratos"],["semana","Semana"],["mais","Mais"]];
 function renderSub(){
   const s=$("#hSub");if(!s)return;
-  if(cur==="hoje")s.textContent=diaTxt(dia)+(dia===hoje()?" · hoje":"")+(temPlantao()&&tipoDe(dia)==="plantao"?" · plantão":"")+" · "+syncTxt();
+  if(cur==="hoje"){const A=agoraRef();s.textContent=diaTxt(dia)+(dia===hoje()?" · hoje":"")+(temPlantao()&&tipoDe(dia)==="plantao"?" · plantão":"")+(A.plantao&&dia===A.dia?" até "+A.saida+" de hoje":"")+" · "+syncTxt();}
   else s.textContent=syncTxt();
 }
 // EV1.3 (v1.60): a etiqueta comum aos quatro apps (hubGravEstado, bloco hub-comum)
@@ -2945,7 +3008,11 @@ function syncTxt(){
 }
 function render(){
   const isH=cur==="hoje";
-  $("#hTitle").textContent=isH?(dia===hoje()?"Hoje":dia===dtAddDays(hoje(),-1)?"Ontem":diaTxt(dia)):VIEWS.find(v=>v[0]===cur)[1];
+  if(!_diaAuto&&_diaManHoje!==hoje())_diaAuto=true;
+  if(isH&&_diaAuto&&!LAYERS.length)dia=diaRef();   // EV7.4: a sugestão acompanha a hora (passou da saída do plantão)
+  _refSig=refSig();
+  const A=agoraRef();
+  $("#hTitle").textContent=isH?(A.plantao&&dia===A.dia?"Plantão":dia===hoje()?"Hoje":dia===dtAddDays(hoje(),-1)?"Ontem":diaTxt(dia)):VIEWS.find(v=>v[0]===cur)[1];
   $("#dPrev").hidden=$("#dNext").hidden=!isH;$("#dNext").disabled=dia>=hoje();
   $("#scanBtn").hidden=!isH;
   renderSub();
@@ -2956,14 +3023,14 @@ function render(){
   window.scrollTo(0,y);
   document.title=(isH?"Hoje":VIEWS.find(v=>v[0]===cur)[1])+" · Dieta";
 }
-function goView(v){cur=v;_mModo=null;_mRitmo=null;if(v==="hoje")dia=hoje();history.replaceState(history.state,"","#"+v);window.scrollTo(0,0);render();}
+function goView(v){cur=v;_mModo=null;_mRitmo=null;if(v==="hoje"){dia=diaRef();_diaAuto=true;}history.replaceState(history.state,"","#"+v);window.scrollTo(0,0);render();}
 
 // ---------------- eventos ----------------
 document.addEventListener("change",e=>{if(e.target.id==="impFile"&&e.target.files&&e.target.files[0]){importaPlano(e.target.files[0]);return;}if(e.target.id==="avCeiaH"&&/^\d{2}:\d{2}$/.test(e.target.value))avisoCfg({hora:e.target.value});});
 document.addEventListener("click",async e=>{
   if(e.target.id==="avCeia"){avisoCfg({on:e.target.checked});return;}
   const tv=e.target.closest("#tabbar [data-v]");if(tv){goView(tv.dataset.v);return;}
-  if(e.target.closest("#tbAdd")){if(cur!=="hoje")goView("hoje");openAdd(curMeal());return;}
+  if(e.target.closest("#tbAdd")){if(cur!=="hoje")goView("hoje");else refAntes();openAdd(curMeal());return;}
   const ps=e.target.closest("[data-pseg]");if(ps){pratosSeg=ps.dataset.pseg;render();return;}
   const sg=e.target.closest("#addSeg [data-seg]");if(sg&&ADD){ADD.seg=sg.dataset.seg;document.querySelectorAll("#addSeg button").forEach(b=>b.setAttribute("aria-pressed",b===sg));renderAddRes();return;}
   const mm=e.target.closest("#mModo [data-m]");if(mm){   // CX-12: troca o modo na tela sem gravar e sem perder o que foi digitado
@@ -2971,6 +3038,7 @@ document.addEventListener("click",async e=>{
     _mModo=mm.dataset.m===DOC.metas.modo?null:mm.dataset.m;render();ids.forEach(i=>{const x=$("#"+i);if(x&&v[i]!=null)x.value=v[i];});return;}
   const a=e.target.closest("[data-act]");if(!a)return;
   const act=a.dataset.act,R=a.dataset.r,id=a.dataset.id;
+  if(!REF_PASSA.has(act)&&a.closest("#main")&&refAntes()){toast("O dia de agora mudou: a tela foi para "+diaTxt(dia)+". Confira e toque de novo.");return;}
   if(act==="back"){back();return;}
   if(act==="add"){openAdd(R);return;}
   if(act==="aguaAdd"){aguaAdd(+a.dataset.ml);return;}
@@ -2990,7 +3058,7 @@ document.addEventListener("click",async e=>{
   if(act==="rascDesc"){if(!ADD)return;const r=rascGet(ADD.dia,ADD.R);rascSet(ADD.dia,ADD.R,null);renderRasc();
     if(r){const d=ADD.dia,R=ADD.R;toast("Lista descartada",()=>{const o=rascTodos();o[d+"|"+R]={...r,em:Date.now()};lsSet(RASC_KEY,o);renderRasc();});}return;}
   if(act==="loteX"){if(ADD&&ADD.lote){ADD.lote.splice(+a.dataset.i,1);if(!ADD.lote.length&&!ADD.picker)rascSet(ADD.dia,ADD.R,null);renderLote();}return;}
-  if(act==="loteReg"){if(!ADD||!ADD.lote||!ADD.lote.length)return;const its=ADD.lote.map(({k,...it})=>it),Rr=ADD.R,dd=ADD.dia;rascSet(dd,Rr,null);back(()=>addEntries(Rr,its,dd,mealName(Rr)+" · "+its.length+" itens"));return;}
+  if(act==="loteReg"){if(!ADD||!ADD.lote||!ADD.lote.length)return;const its=ADD.lote.map(({k,...it})=>it),Rr=ADD.R,dd=ADD.dia;if(refVencido(dd)){refBloqueio();return;}   /* CX-152: a lista fica */rascSet(dd,Rr,null);back(()=>addEntries(Rr,its,dd,mealName(Rr)+" · "+its.length+" itens"));return;}
   if(act==="pickOff"){const o=ADD&&ADD.off[+a.dataset.i];if(!o)return;
     if(o.incompleto){const ctx=ctxAdd();toast("Faltam macros na base: complete com a tabela da embalagem");openItem({...o,fonte:"off"},{then:f=>openPorcao(f,ctx)});return;}
     const f=saveOff(o);if(ADD.lote){loteAdd(itemPadrao(f));return;}openPorcao(f,ctxAdd());return;}
@@ -3009,6 +3077,8 @@ document.addEventListener("click",async e=>{
   if(act==="editSub"){const g=DOC.subs[id];if(g)openPrato(g,"sub");return;}
   if(act==="comiUsual"){const u=dtUsual(byDay(),R,dia);if(u)addEntries(R,u.itens,dia,"O de sempre");return;}
   if(act==="copiaOntem"){const oy=dayEntries(dtAddDays(dia,-1),R).map(dtTpl);if(oy.length)addEntries(R,oy,dia,"Copiado de ontem");return;}
+  if(act==="refHoje"){diaMan(hoje());render();window.scrollTo(0,0);return;}
+  if(act==="refPlantao"){dia=diaRef();_diaAuto=true;render();window.scrollTo(0,0);return;}
   if(act==="copiaDia"){const oy=dayEntries(dtAddDays(dia,-1));if(!oy.length)return;const porR=new Map();oy.forEach(e=>{if(!porR.has(e.R))porR.set(e.R,[]);porR.get(e.R).push(dtTpl(e));});
     const grpIds=[];porR.forEach((its,Rr)=>{its.forEach((t,i)=>{const nid=uid()+Rr+i;grpIds.push(nid);DOC.log[nid]={...t,id:nid,dia,R:Rr,em:Date.now()+grpIds.length};});});save();render();
     toast("Dia de ontem copiado · "+grpIds.length+" itens",()=>{grpIds.forEach(x=>drop("log",x));save();render();});return;}
@@ -3061,12 +3131,13 @@ document.addEventListener("click",async e=>{
   if(act==="agora"){refresh(true);return;}
   if(act==="sair"){const c=sbClient();try{await c.auth.signOut();}catch(err){}USER=null;render();toast("Saiu — os dados continuam neste aparelho");return;}
 });
-const curMeal=()=>{const m=dia===hoje()?dtMealAt(plan(),agoraHM()):plan().find(x=>!dayEntries(dia,x.R).length)||plan()[0];return m?m.R:"R1";};
+const curMeal=()=>{const hm=hmDe(dia),m=hm?dtMealAt(plan(),hm):plan().find(x=>!dayEntries(dia,x.R).length)||plan()[0];return m?m.R:"R1";};
 $("#dPrev").innerHTML=svg("esq");$("#dNext").innerHTML=svg("dir");$("#scanBtn").innerHTML=svg("bar");
-$("#dPrev").onclick=()=>{dia=dtAddDays(dia,-1);render();};
-$("#dNext").onclick=()=>{if(dia<hoje()){dia=dtAddDays(dia,1);render();}};
-$("#hTtl").onclick=()=>{if(cur==="hoje"&&dia!==hoje()){dia=hoje();render();}};
-$("#scanBtn").onclick=()=>openScan(curMeal());
+$("#dPrev").onclick=()=>{diaMan(dtAddDays(dia,-1));render();};
+$("#dNext").onclick=()=>{if(dia<hoje()){diaMan(dtAddDays(dia,1));render();}};
+setInterval(refTick,15000);   // CX-152: a virada (00:00, saída do plantão) com o app aberto e sem toque
+$("#hTtl").onclick=()=>{if(cur==="hoje"&&dia!==diaRef()){dia=diaRef();_diaAuto=true;render();}};
+$("#scanBtn").onclick=()=>{refAntes();openScan(curMeal());};   // CX-152: o leitor abre no dia certo
 document.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.matches(".field input"))e.target.blur();});
 // EV3.4 (v2.32, CX-34): atalho de outro app (hubAtalho): #dia=AAAA-MM-DD&R=R3 abre o Hoje nesse dia e rola até a refeição.
 // Data inválida ou futura abre hoje; refeição fora do plano do dia rola para o topo; os dois casos avisam. true = era atalho.
@@ -3077,7 +3148,7 @@ function atalhoAbre(){
 }
 function atalhoVai(p){
   let aviso="";
-  if(p.dia!=null){if(hubDiaValido(p.dia)&&p.dia<=hoje())dia=p.dia;else{dia=hoje();aviso="Data do atalho inválida: abri hoje";}}
+  if(p.dia!=null){if(hubDiaValido(p.dia)&&p.dia<=hoje()){diaMan(p.dia);}else{dia=diaRef();_diaAuto=true;aviso="Data do atalho inválida: abri hoje";}}
   cur="hoje";_mModo=null;_mRitmo=null;history.replaceState({lay:0},"","#hoje");render();
   const el=p.R!=null&&document.getElementById("ref-"+p.R);
   if(el){el.scrollIntoView({block:"start"});const b=el.querySelector("button");if(b)b.focus({preventScroll:true});}
@@ -3133,7 +3204,7 @@ function loadSbLib(){
   if(!/^https?:$/.test(location.protocol)){_sbLib="indisponível";render();return;}
   const s=document.createElement("script");s.src=SB_LIB;s.integrity=SB_SRI;s.crossOrigin="anonymous";s.async=true;s.onload=sbInit;s.onerror=()=>{_sbLib="indisponível";render();};document.head.appendChild(s);
 }
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){if(cur==="hoje"&&dia!==hoje()&&dia===dtAddDays(hoje(),-1)&&!LAYERS.length){dia=hoje();render();}if(USER&&Date.now()-_lido>REFRESH_MS)refresh(false);}});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){refTick();/* CX-153: a escolha à mão fica (até a virada do calendário) */if(USER&&Date.now()-_lido>REFRESH_MS)refresh(false);}});
 window.addEventListener("online",()=>{if(USER)refresh(false);});
 
 // ---------------- boot ----------------
