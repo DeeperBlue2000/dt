@@ -312,7 +312,7 @@ svg.ch{display:block;width:100%;height:auto}
 <nav class="tabbar" aria-label="Telas"><div class="in" id="tabbar"></div></nav>
 <div id="layers"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="verFooter" hidden>Dieta · v2.12</div>
+<div id="verFooter" hidden>Dieta · v2.23</div>
 
 <!-- TACO (NEPA-UNICAMP, 4ª ed.) — gerado por scripts/taco.mjs, não editar à mão -->
 <script type="application/json" id="taco">[
@@ -1278,10 +1278,27 @@ function dtRotuloLe(j){
 
 // ---------- registro ----------
 // índice do registro por dia (sem os apagados), cada dia em ordem de registro
+// ---------- estimativa de proteína (EV4.2, Q16, v2.20) ----------
+// "Só a proteína" de uma refeição: registro do log com ref "est" ({ref:"est", nome, q:1, u:"est", g:0, p}), sem kcal, c, l.
+// Regra (a mesma no Control e no Painel): numa refeição (dia + R) com algum alimento detalhado, a estimativa não conta (os
+// alimentos substituem; decisão do Marcel); a estimativa que vale conta só a proteína; o dia com estimativa valendo tem
+// calorias desconhecidas e fica fora das contas de calorias (meta adaptativa, médias, Painel). Nunca fecha o dia sozinha.
+const DT_EST="est";
+const dtEhEst=e=>!!e&&e.ref===DT_EST;
+function dtEfetivos(es){
+  const det=new Set();(es||[]).forEach(e=>{if(e&&!e.off&&!dtEhEst(e))det.add(e.dia+"|"+e.R);});
+  return (es||[]).filter(e=>e&&!e.off&&(!dtEhEst(e)||!det.has(e.dia+"|"+e.R)));
+}
+const dtKcalDesc=es=>dtEfetivos(es).some(dtEhEst);
+// proteína estimada válida: até 300 g, uma casa
+// v2.21 (CX-133): texto de calorias de um conjunto de registros: com estimativa, "— kcal" (desconhecidas), nunca 0
+const dtKcalTxt=(es,fmt)=>(es||[]).some(dtEhEst)?"— kcal":fmt(dtSum(es).kcal)+" kcal";
+const dtEstG=v=>{const t=String(v??"").replace(",",".").trim();if(!/^\d+(\.\d+)?$/.test(t))return null;const n=Math.round(+t*10)/10;return n>0&&n<=300?n:null;};
 function dtByDay(log){
   const m=new Map();
   for(const e of Object.values(log||{})){if(!e||e.off||!e.dia)continue;if(!m.has(e.dia))m.set(e.dia,[]);m.get(e.dia).push(e);}
-  for(const a of m.values())a.sort((x,y)=>(x.em||0)-(y.em||0));
+  // EV4.2: estimativa de refeição já detalhada some (não conta nem aparece)
+  for(const [d,a] of m){const f=dtEfetivos(a);f.sort((x,y)=>(x.em||0)-(y.em||0));m.set(d,f);}
   return m;
 }
 const dtSig=its=>(its||[]).map(e=>e.ref||("n:"+dtNorm(e.nome))).sort().join("|");
@@ -1295,7 +1312,7 @@ const DT_USUAL={janela:14,min:3,frac:0.35};
 function dtUsual(byDay,R,dia,rule){
   const ru=rule||DT_USUAL,occ=[];
   const dias=[...byDay.keys()].filter(d=>d<dia).sort().reverse();
-  for(const d of dias){const es=byDay.get(d).filter(e=>e.R===R);if(es.length)occ.push({dia:d,es});if(occ.length>=ru.janela)break;}
+  for(const d of dias){const es=byDay.get(d).filter(e=>e.R===R&&!dtEhEst(e));if(es.length)occ.push({dia:d,es});if(occ.length>=ru.janela)break;}   // EV4.2: estimativa não vira "o de sempre"
   if(!occ.length)return null;
   const cnt=new Map();occ.forEach(o=>{const s=dtSig(o.es);cnt.set(s,(cnt.get(s)||0)+1);});
   let best=null,bn=0;for(const [s,n] of cnt)if(n>bn){best=s;bn=n;}
@@ -1366,7 +1383,7 @@ function dtBackupLe(x){
   const doc=dtDocNorm(o.dados),vivos=c=>Object.values(doc[c]).filter(r=>r&&!r.off).length;
   const dias=new Set(Object.values(doc.log).filter(e=>e&&!e.off&&e.dia).map(e=>e.dia)).size;
   return {ok:true,doc,versao:String(o.versao||""),exportado:String(o.exportado||""),
-    n:{log:vivos("log"),dias,pratos:vivos("pratos"),cardapio:vivos("cardapio"),subs:vivos("subs"),foods:Object.values(doc.foods).filter(r=>r&&!r.off&&r.por100).length,hist:vivos("hist"),agua:Object.values(doc.agua).filter(r=>r&&!r.off&&r.dia&&+r.ml>0).length}};   // agua: só copos (CX-124, v2.05)
+    n:{log:vivos("log"),dias,pratos:vivos("pratos"),cardapio:vivos("cardapio"),subs:vivos("subs"),foods:Object.values(doc.foods).filter(r=>r&&!r.off&&r.por100).length,hist:vivos("hist"),agua:dtAguaCopos(doc.agua)}};   // agua: só os copos que contam (CX-124 v2.05, CX-127 v2.13)
 }
 function dtRestaura(atual,backup,nowMs){
   const A=dtDocNorm(atual),B=dtDocNorm(backup),o=dtDocNovo();
@@ -1659,6 +1676,12 @@ const dtDiaOk=s=>/^\d{4}-\d{2}-\d{2}$/.test(String(s||""));
 // copos válidos de um dia (por horário; sem horário, pela gravação) e o total em mL; corte e "trazido" de 0 mL não contam
 // v2.02 (CX-118): o copo trazido do Control (origem "control") só conta no corte efetivo; o de um corte que perdeu para
 // outro mais antigo (outro aparelho) fica de fora, porque aquela água já não é a do dia do corte
+// v2.13 (CX-127): quantos copos contam, pela mesma regra do dtAguaDia (o trazido do Control uma vez só, e só no corte
+// efetivo); é o número mostrado na confirmação do backup
+function dtAguaCopos(agua){
+  const dias=new Set(Object.values(dtObj(agua)).filter(e=>e&&!e.off&&e.dia&&+e.ml>0).map(e=>e.dia));
+  let n=0;dias.forEach(d=>{n+=dtAguaDia(agua,d).eventos.length;});return n;
+}
 // v2.05 (CX-126): ids que representam o mesmo consumo de um copo: para um copo trazido do Control, todas as cópias ativas
 // do mesmo dia (uma por aparelho que migrou); para os outros, só ele
 function dtAguaMesmoConsumo(agua,id){
@@ -1737,7 +1760,7 @@ function dtPropostaLim(prop,atual,rule){
 // DIETA — registro de refeições. Grava só na tabela dieta_data; lê a control_data (select).
 // Chaves próprias: dieta_* (localStorage) e caches dieta-* (mesma origem do Control, Tracker e Painel).
 // ============================================================
-const APP_VERSION="2.12";
+const APP_VERSION="2.23";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 // CX-130/v2.12: mínimo por refeição com as casas que ele tem (até 3: o legado do Control pode ter mais de uma, 25,54);
@@ -1917,12 +1940,31 @@ const topLayer=()=>LAYERS.length?LAYERS[LAYERS.length-1].el:null;
 
 // ---------------- registrar ----------------
 function addEntries(R,itens,d,msg){
+  // EV4.2: alimento detalhado substitui a estimativa da refeição (o desfazer devolve a estimativa e tira os alimentos)
+  const dd=d||dia;
+  // CX-136 (v2.22): estimativa copiada para uma refeição que já tem (ou vai ter) alimento não entra: os alimentos têm precedência
+  const temDet=itens.some(t=>!dtEhEst(t))||Object.values(DOC.log).some(e=>e&&!e.off&&!dtEhEst(e)&&e.dia===dd&&e.R===R);
+  if(temDet&&itens.some(dtEhEst)){itens=itens.filter(t=>!dtEhEst(t));if(!itens.length){toast(mealNameEm(R,dd)+" já tem alimentos: a estimativa não vale lá e não foi copiada");return;}}
+  const ests=itens.some(t=>!dtEhEst(t))?Object.values(DOC.log).filter(e=>e&&!e.off&&dtEhEst(e)&&e.dia===dd&&e.R===R).map(e=>({...e})):[];
+  ests.forEach(e=>drop("log",e.id));
   const grp=uid(),ids=[],t0=Date.now();
   itens.forEach((t,i)=>{const id=uid()+i;ids.push(id);DOC.log[id]={...dtTpl(t),id,dia:d||dia,R,grp,em:t0+i};});
   itens.forEach(t=>{if(t.ref&&!t.ref.startsWith("p:")&&t.pu)setFoodMeta(t.ref,{ultima:{q:t.q,pu:t.pu}});});
   save();render();refreshAddHead();
   const tot=dtSum(itens);
-  toast((msg||mealName(R))+" · "+fmtN(tot.kcal)+" kcal",()=>{ids.forEach(id=>drop("log",id));save();render();refreshAddHead();});
+  toast((msg||mealName(R))+" · "+dtKcalTxt(itens,fmtN)+(ests.length?" · estimativa substituída":""),()=>{ids.forEach(id=>drop("log",id));ests.forEach(e=>put("log",e));save();render();refreshAddHead();});
+}
+// EV4.2: "Só a proteína" — lança ou corrige a estimativa de proteína da refeição (sem calorias; o dia fica fora das calorias)
+function openEst(R,d,entry){
+  const el=openLayer(`<h3>${esc(mealName(R))} · só a proteína</h3><p class="muted" style="font-size:var(--fs-2);margin:2px 0 8px">Uma estimativa, sem calorias: o dia fica com calorias desconhecidas e fora da meta adaptativa e das médias. Ao registrar os alimentos desta refeição, eles substituem a estimativa.</p>
+    <div class="field"><label for="estG">Proteína estimada (g)</label><input id="estG" inputmode="decimal" value="${entry?inV(entry.p):""}" placeholder="ex.: 40"></div>
+    <div class="btns"><button class="b pri wide" id="estOk">${entry?"Salvar":"Registrar estimativa"}</button>${entry?`<button class="b" id="estDel">Apagar</button>`:""}</div>`,{sheet:true});
+  setTimeout(()=>{const x=el.querySelector("#estG");if(x)x.focus();},50);
+  el.querySelector("#estOk").onclick=()=>{const g=dtEstG(el.querySelector("#estG").value);if(!g)return toast("Informe os gramas de proteína (até 300)");
+    if(entry){const ant={...DOC.log[entry.id]};put("log",{...ant,p:g});save();back(()=>{render();toast("Estimativa: "+fmtPu(g)+" g",()=>{put("log",ant);save();render();});});return;}
+    const id=uid();put("log",{id,dia:d,R,grp:uid(),ref:DT_EST,nome:"Estimativa de proteína",q:1,u:"est",pu:null,g:0,p:g});save();
+    back(()=>{render();toast(mealName(R)+" · "+fmtPu(g)+" g de proteína (estimativa)",()=>{drop("log",id);save();render();});});};
+  const dl=el.querySelector("#estDel");if(dl)dl.onclick=()=>{back(()=>removeEntry(entry.id));};
 }
 function removeEntry(id){
   const e=DOC.log[id];if(!e||e.off)return;const copia={...e};
@@ -1956,12 +1998,13 @@ function macCells(t,fib,o){const q=o||{};
   return `<span class="kc">${fmtN(t.kcal)}</span>${q.ok?`<span class="ok">${fmtG(t.p)}</span>`:q.lim?`<span${+t.p===0?' class="z"':""}>${fmtPG(t.p,q.lim)}</span>`:macCel(t.p)}${macCel(t.c)}${macCel(t.l)}${macCel(fib,q.parcial?"≥":"")}`;}
 const macHead=()=>`<div class="mg mhd" aria-hidden="true"><span></span><span><i>kcal</i></span><span class="hp"><i>P</i></span><span class="hc"><i>C</i></span><span class="hl"><i>G</i></span><span class="hf"><i>Fib</i></span></div>`;
 function macTotal(t,its,ok){const fs=dtFS(its,foodById);
-  return `<div class="mg mtot"><b>Total</b>${macCells(t,fs.n>fs.semFib?fs.fib:null,{parcial:fs.semFib>0,ok,lim:goals(dia).pulseG})}</div>`;}
+  const tt=(its||[]).some(dtEhEst)?{...t,kcal:null,c:null,l:null}:t;   // EV4.2: com estimativa, calorias, carboidrato e gordura desconhecidos (nunca zero)
+  return `<div class="mg mtot"><b>Total</b>${macCells(tt,fs.n>fs.semFib?fs.fib:null,{parcial:fs.semFib>0,ok,lim:goals(dia).pulseG})}</div>`;}
 // nome em dois tons: o alimento em destaque e a descrição da TACO ("peito, sem pele, grelhado") mais apagada
 const nomeLimpo=n=>String(n||"").replace(/\/\s*\d+\s*minutos?/gi,"").replace(/\s+/g," ").trim();
 function nomeHtml(n){const t=nomeLimpo(n),i=t.indexOf(",");return i<0?esc(t):`${esc(t.slice(0,i))}<span class="nq">${esc(t.slice(i))}</span>`;}
 function itemsList(es,act){
-  return es.map(e=>`<button type="button" class="ent tb" data-act="${act}" data-id="${esc(e.id)}"><span class="n">${nomeHtml(e.nome)}</span><span class="mg"><small>${esc(dtQtdTxt(e))}</small>${macCells(e,fibDe(e))}</span></button>`).join("");
+  return es.map(e=>`<button type="button" class="ent tb" data-act="${act}" data-id="${esc(e.id)}"><span class="n">${nomeHtml(e.nome)}</span><span class="mg"><small>${dtEhEst(e)?"estimativa":esc(dtQtdTxt(e))}</small>${macCells(e,fibDe(e))}</span></button>`).join("");
 }
 // CX-11 (v1.41): cartão no topo do Hoje com a refeição da vez (a próxima sem registro a partir do horário; em outro dia,
 // a primeira sem registro): a 1ª opção escolhida do cardápio abre a conferência em um toque ("Comi esta"); sem cardápio,
@@ -2043,17 +2086,18 @@ async function aguaMigra(){
   }catch(e){}finally{_aguaMigr=false;}
 }
 function vHoje(){
-  const P=plan(),G=goals(dia),es=dayEntries(dia),T=dtSum(es);
+  const P=plan(),G=goals(dia),es=dayEntries(dia),T=dtSum(es),KD=dtKcalDesc(es);   // KD: EV4.2, calorias desconhecidas (estimativa)
   const Rs=P.map(m=>m.R);es.forEach(e=>{if(!Rs.includes(e.R))Rs.push(e.R);});
   const pulsos=Rs.filter(R=>dtR1(dtSum(dayEntries(dia,R)).p)>=G.pulseG).length;
   const RT=ritmoHoje(P),FS=dtFS(es,foodById),FR=DT_FS_REF;
   const fibTxt=` / ${fmtN(FR.fibMin)}–${fmtN(FR.fibMax)} g${FS.semFib?` <span class="nq">· ${FS.semFib} sem dado</span>`:""}`;
   const temReg=es.length>0,comp=temReg&&!!(DOC.dias[dia]&&!DOC.dias[dia].off&&DOC.dias[dia].completo);   // CX-10 (v1.31): dia vazio não se fecha
   let h=`<section class="card sum" aria-label="Resumo do dia">
-    <div class="ring">${ringSvg(G.kcal?T.kcal/G.kcal:0)}<div class="in">${G.kcal?`<small>${T.kcal>G.kcal?"acima":"faltam"}</small><b>${fmtN(Math.abs(G.kcal-T.kcal))}</b><small>kcal</small>`:`<small>comido</small><b>${fmtN(T.kcal)}</b><small>kcal</small>`}</div></div>
+    <div class="ring">${ringSvg(G.kcal&&!KD?T.kcal/G.kcal:0)}<div class="in">${KD?`<small>calorias</small><b>—</b><small>desconhecidas</small>`:G.kcal?`<small>${T.kcal>G.kcal?"acima":"faltam"}</small><b>${fmtN(Math.abs(G.kcal-T.kcal))}</b><small>kcal</small>`:`<small>comido</small><b>${fmtN(T.kcal)}</b><small>kcal</small>`}</div></div>
     <div class="mac">${macRow("Proteína",T.p,G.p,"var(--mp)",RT&&RT.p)}${macRow("Carboidrato",T.c,G.c,"var(--mc)",RT&&RT.c)}${macRow("Gordura",T.l,G.l,"var(--ml)",RT&&RT.l)}${macRow("Fibra",FS.fib,FR.fibMin,"var(--s3)",RT&&RT.fib,fibTxt)}</div>
-    <div class="sumfoot"><span>${G.kcal?`Comido <b>${fmtN(T.kcal)}</b> de <b>${fmtN(G.kcal)}</b>`:dia<hoje()?`<span class="muted">Sem meta de calorias neste dia</span>`:`<button class="lnk" data-act="goMetas">Definir meta de calorias</button>`}</span><span>Refeições ≥ ${fmtPu(G.pulseG)} g P <b>${pulsos}</b>/${P.length}</span></div>
-    <div class="sumfoot" style="border-top:0;padding-top:0"><span>${comp?`Dia <b style="font-family:inherit">fechado</b> · entra na meta adaptativa`:temReg?"Dia aberto":"Nada registrado"}</span>${temReg&&!comp?`<button class="lnk" data-act="completo">Fechar o dia</button>`:comp?`<button class="lnk" data-act="completo">Reabrir</button>`:""}</div>
+    <div class="sumfoot"><span>${KD?`<span class="muted">Calorias desconhecidas</span>`:G.kcal?`Comido <b>${fmtN(T.kcal)}</b> de <b>${fmtN(G.kcal)}</b>`:dia<hoje()?`<span class="muted">Sem meta de calorias neste dia</span>`:`<button class="lnk" data-act="goMetas">Definir meta de calorias</button>`}</span><span>Refeições ≥ ${fmtPu(G.pulseG)} g P <b>${pulsos}</b>/${P.length}</span></div>
+    ${KD?`<div class="sumfoot" style="border-top:0;padding-top:0"><span class="muted">Calorias desconhecidas: há estimativa de proteína neste dia; ele fica fora da meta adaptativa e das médias de calorias.</span></div>`:""}
+    <div class="sumfoot" style="border-top:0;padding-top:0"><span>${comp&&!dtKcalDesc(es)?`Dia <b style="font-family:inherit">fechado</b> · entra na meta adaptativa`:comp?`Dia <b style="font-family:inherit">fechado</b>`:temReg?"Dia aberto":"Nada registrado"}</span>${temReg&&!comp?`<button class="lnk" data-act="completo">Fechar o dia</button>`:comp?`<button class="lnk" data-act="completo">Reabrir</button>`:""}</div>
   </section>`;
   h+=aguaCard();   // CX-27 (v2.00)
   const ontem=dtAddDays(dia,-1);
@@ -2064,7 +2108,7 @@ function vHoje(){
     const m=P.find(x=>x.R===R)||{R,nome:"Refeição "+R.slice(1),hora:"",prot:null},me=dayEntries(dia,R),t=dtSum(me);
     const metaP=m.prot;
     h+=`<section class="card meal" id="ref-${esc(R)}" aria-label="${esc(m.nome)}"><div class="mh"><span class="nm">${esc(m.nome)}</span><span class="hr">${esc(m.hora)}</span><span class="sp"></span>`;
-    if(me.length)h+=`<span class="tot${dtR1(t.p)>=G.pulseG?" ok":""}">${fmtN(t.kcal)} kcal · <span class="pk">${fmtPG(t.p,G.pulseG)} g P</span></span></div><div class="items">${macHead()}${itemsList(me,"ent")}${macTotal(t,me,dtR1(t.p)>=G.pulseG)}</div>
+    if(me.length)h+=`<span class="tot${dtR1(t.p)>=G.pulseG?" ok":""}">${me.some(dtEhEst)?"— kcal":fmtN(t.kcal)+" kcal"} · <span class="pk">${fmtPG(t.p,G.pulseG)} g P</span></span></div><div class="items">${macHead()}${itemsList(me,"ent")}${macTotal(t,me,dtR1(t.p)>=G.pulseG)}</div>
       <div class="macts"><button class="lnk" data-act="add" data-r="${R}">${svg("mais1")}Adicionar</button><button class="lnk dn" data-act="moveRef" data-r="${R}">Mover ou copiar</button>${me.length>1?`<button class="lnk dn" data-act="salvaPrato" data-r="${R}">Salvar como prato</button>`:""}</div>`;
     else{
       h+=`<span class="tot">${metaP?"meta "+fmtN(metaP)+" g P":""}</span></div>`;
@@ -2083,12 +2127,13 @@ function vHoje(){
             ${jaPrato?"":`<button class="lnk dn" data-act="usualPrato" data-r="${R}">Salvar como prato</button>`}</div>`;}
         else{
           const oy=dayEntries(ontem,R);
-          if(oy.length){const tt=dtSum(oy);h+=`<div class="sug"><div class="k">Ontem</div><div class="d">${esc(oy.map(i=>i.nome.split(",")[0]).join(" + "))}<small>${fmtN(tt.kcal)} kcal · ${fmtG(tt.p)} g P</small></div>
+          if(oy.length){const tt=dtSum(oy);h+=`<div class="sug"><div class="k">Ontem</div><div class="d">${esc(oy.map(i=>i.nome.split(",")[0]).join(" + "))}<small>${dtKcalTxt(oy,fmtN)} · ${fmtG(tt.p)} g P</small></div>
             <div class="btns"><button class="${bp}" data-act="copiaOntem" data-r="${R}">Copiar de ontem</button><button class="b" data-act="add" data-r="${R}">Outra coisa</button></div></div>`;}
           else h+=`<div class="macts"><button class="lnk" data-act="add" data-r="${R}">${svg("mais1")}Adicionar</button></div>`;
         }
       }
     }
+    if(!me.length)h+=`<div class="macts"><button class="lnk dn" data-act="soProt" data-r="${R}">Só a proteína (estimativa)</button></div>`;   // EV4.2
     h+=`</section>`;
   });
   h+=`<button type="button" class="done-day" id="fechaDia" data-act="completo" aria-pressed="${comp}"${temReg?"":" disabled"}><span class="ck">${comp?svg("ok"):""}</span><span>Registrei tudo deste dia<small>${temReg?"Só os dias completos entram na meta adaptativa":"Registre ao menos um alimento para fechar o dia"}</small></span></button>`;
@@ -2117,8 +2162,14 @@ function openMoveRef(R0){
   el.querySelector("#mvR").addEventListener("click",e=>{const b=e.target.closest("[data-r]");if(!b||b.disabled)return;R=b.dataset.r;draw();});
   el.querySelector("#mvOk").onclick=()=>{if(!R)return;const dest=mealNameEm(R,d)+(d!==d0?" de "+diaTxt(d):"");
     if(modo==="copiar"){back(()=>addEntries(R,its.map(dtTpl),d,"Copiado para "+dest));return;}
-    const ant=its.map(e=>({...e}));its.forEach(e=>put("log",{...e,dia:d,R}));save();
-    back(()=>{render();toast("Movido para "+dest,()=>{ant.forEach(e=>put("log",e));save();render();});});};
+    // CX-134 (v2.21): alimento movido para uma refeição com estimativa a substitui (com lápide), e o desfazer devolve tudo
+    const ids=new Set(its.map(e=>e.id)),ests=its.some(e=>!dtEhEst(e))?Object.values(DOC.log).filter(e=>e&&!e.off&&dtEhEst(e)&&e.dia===d&&e.R===R&&!ids.has(e.id)).map(e=>({...e})):[];
+    // CX-136 (v2.22): estimativa movida para uma refeição que já tem (ou vai ter) alimento é descartada (lápide): os alimentos têm precedência
+    const destDet=its.some(e=>!dtEhEst(e))||Object.values(DOC.log).some(e=>e&&!e.off&&!dtEhEst(e)&&e.dia===d&&e.R===R&&!ids.has(e.id));
+    const ant=its.map(e=>({...e})),desc=destDet?its.filter(dtEhEst):[];
+    ests.forEach(e=>drop("log",e.id));its.forEach(e=>{if(desc.includes(e))drop("log",e.id);else put("log",{...e,dia:d,R});});save();
+    const aviso=ests.length?" · estimativa substituída":desc.length?" · a estimativa não vale lá (já tem alimentos) e foi descartada":"";
+    back(()=>{render();toast("Movido para "+dest+aviso,()=>{ant.forEach(e=>put("log",e));ests.forEach(e=>put("log",e));save();render();});});};
   draw();
 }
 const mealNameEm=(R,d)=>{const m=plan(d).find(x=>x.R===R);return m?m.nome:"Refeição "+String(R).slice(1);};
@@ -2201,7 +2252,7 @@ function renderLote(){
 function refreshAddHead(){
   if(!ADD||ADD.picker)return;const s=document.getElementById("addSub");if(!s)return;
   const es=dayEntries(ADD.dia,ADD.R),t=dtSum(es);
-  s.textContent=es.length?es.length+(es.length>1?" itens · ":" item · ")+fmtN(t.kcal)+" kcal · "+fmtG(t.p)+" g P":diaTxt(ADD.dia)+(ADD.dia===hoje()?" · hoje":"");
+  s.textContent=es.length?es.length+(es.length>1?" itens · ":" item · ")+dtKcalTxt(es,fmtN)+" · "+fmtG(t.p)+" g P":diaTxt(ADD.dia)+(ADD.dia===hoje()?" · hoje":"");
 }
 function resRow(f,act){
   const ul=f.ultima&&dtPorcoes(f).find(p=>p.id===f.ultima.pu);
@@ -2303,7 +2354,7 @@ function openPorcao(f,ctx){
     const it=dtItem(f,por,q||0);
     el.querySelector("#pm").innerHTML=`<div><b>${fmtN(it.kcal)}</b><small>kcal</small></div><div><b style="color:var(--mp)">${fmtG(it.p)}</b><small>prot g</small></div><div><b style="color:var(--mc)">${fmtG(it.c)}</b><small>carb g</small></div><div><b style="color:var(--ml)">${fmtG(it.l)}</b><small>gord g</small></div>`;
     let nt="= "+fmtN(it.g)+" g";
-    if(!c.picker&&c.R){const ja=dtSum(dayEntries(c.dia||dia,c.R).filter(e=>!c.entry||e.id!==c.entry.id)),m=plan().find(x=>x.R===c.R),alvo=m&&m.prot?m.prot:goals(c.dia||dia).pulseG,fp=alvo-ja.p-it.p;
+    if(!c.picker&&c.R){const ja=dtSum(dayEntries(c.dia||dia,c.R).filter(e=>(!c.entry||e.id!==c.entry.id)&&!dtEhEst(e))),m=plan().find(x=>x.R===c.R),alvo=m&&m.prot?m.prot:goals(c.dia||dia).pulseG,fp=alvo-ja.p-it.p;
       nt+=fp>0?" · faltam "+fmtG(fp)+" g de proteína em "+mealName(c.R).toLowerCase():" · "+mealName(c.R)+" chega a "+fmtPG(ja.p+it.p,alvo)+" g de proteína";}
     el.querySelector("#pn").textContent=nt;
     el.querySelector("#pok").disabled=!(q>0);
@@ -2656,7 +2707,7 @@ function vPratos(){
 // ---------------- tela Semana (meta adaptativa) ----------------
 function ingMap(ate,n){
   const o={},B=byDay();
-  for(let i=0;i<n;i++){const d=dtAddDays(ate,-i),es=B.get(d)||[],c=DOC.dias[d];o[d]={kcal:Math.round(dtSum(es).kcal),p:dtSum(es).p,n:es.length,completo:!!(c&&!c.off&&c.completo&&es.length)};}
+  for(let i=0;i<n;i++){const d=dtAddDays(ate,-i),es=B.get(d)||[],c=DOC.dias[d];o[d]={kcal:Math.round(dtSum(es).kcal),p:dtSum(es).p,n:es.length,completo:!!(c&&!c.off&&c.completo&&es.length)&&!dtKcalDesc(es),kcalDesc:dtKcalDesc(es)};}   // EV4.2: dia com estimativa fica fora das calorias
   return o;
 }
 // Check-in da semana (v1.14): a mesma conta serve à tela e ao Aceitar, que refaz tudo na hora em vez de confiar no número do botão.
@@ -2746,12 +2797,15 @@ const niceTop=v=>{if(!(v>0))return 1;const p=10**Math.floor(Math.log10(v));retur
 const svgOpen=(w,h,lab)=>`<svg class="ch" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(lab)}">`;
 const yLab=(x,y,t)=>`<text x="${x}" y="${y}" text-anchor="end" fill="#6B7380" font-size="10" font-family="IBM Plex Mono">${t}</text>`;
 // metaDe(dia) → kcal da meta que valia no dia (v1.14: linha em degraus; antes era a meta atual nas 4 semanas)
+// v2.23 (CX-138): dia com estimativa de proteína (kcalDesc) tem calorias desconhecidas: sem barra, com um traço e o aviso
 function chartIng(dias,ing,metaDe,gasto){
-  const W=340,H=150,pl=40,pr=6,pt=8,pb=18,vals=dias.map(d=>ing[d].kcal),metas=dias.map(d=>{const m=metaDe(d);return +m>0?+m:null;});
+  const W=340,H=150,pl=40,pr=6,pt=8,pb=18,vals=dias.map(d=>ing[d].kcalDesc?0:ing[d].kcal),metas=dias.map(d=>{const m=metaDe(d);return +m>0?+m:null;});
   const hi=niceTop(Math.max(1000,...vals,...metas.map(m=>m||0),gasto||0)*1.05),X=i=>pl+(W-pl-pr)*i/dias.length,Y=v=>pt+(H-pt-pb)*(1-v/hi),bw=(W-pl-pr)/dias.length;
   let s=svgOpen(W,H,"Ingestão diária das últimas 4 semanas");
   [0,0.5,1].forEach(f=>{const v=hi*f,y=Y(v);s+=`<line x1="${pl}" x2="${W-pr}" y1="${y}" y2="${y}" stroke="#2E343D"/>`+yLab(pl-6,y+3,fmtN(Math.round(v)));});
-  dias.forEach((d,i)=>{const v=ing[d].kcal;if(v>0)s+=`<rect x="${(X(i)+bw*.15).toFixed(1)}" y="${Y(v).toFixed(1)}" width="${(bw*.7).toFixed(1)}" height="${(Y(0)-Y(v)).toFixed(1)}" rx="2" fill="${ing[d].completo?"var(--s1)":"#3a4250"}"><title>${diaTxt(d)}: ${fmtN(v)} kcal${ing[d].completo?"":" (incompleto)"}</title></rect>`;
+  dias.forEach((d,i)=>{const v=ing[d].kcalDesc?0:ing[d].kcal;
+    if(ing[d].kcalDesc)s+=`<rect x="${(X(i)+bw*.15).toFixed(1)}" y="${(Y(0)-3).toFixed(1)}" width="${(bw*.7).toFixed(1)}" height="3" rx="1" fill="#6B7380"><title>${diaTxt(d)}: calorias desconhecidas (há estimativa de proteína)</title></rect>`;
+    if(v>0)s+=`<rect x="${(X(i)+bw*.15).toFixed(1)}" y="${Y(v).toFixed(1)}" width="${(bw*.7).toFixed(1)}" height="${(Y(0)-Y(v)).toFixed(1)}" rx="2" fill="${ing[d].completo?"var(--s1)":"#3a4250"}"><title>${diaTxt(d)}: ${fmtN(v)} kcal${ing[d].completo?"":" (incompleto)"}</title></rect>`;
     if(i%7===0)s+=`<text x="${X(i)+bw/2}" y="${H-4}" text-anchor="middle" fill="#6B7380" font-size="10">${d.slice(8,10)}/${d.slice(5,7)}</text>`;});
   let pth="";metas.forEach((m,i)=>{if(m==null)return;const y=Y(m).toFixed(1);pth+=(i&&metas[i-1]!=null?`L${X(i).toFixed(1)} ${y}`:`M${X(i).toFixed(1)} ${y}`)+`L${X(i+1).toFixed(1)} ${y}`;});
   if(pth)s+=`<path d="${pth}" fill="none" stroke="#A3ABB6" stroke-dasharray="4 3"/>`;
@@ -2897,6 +2951,8 @@ document.addEventListener("click",async e=>{
   if(act==="aguaApaga"){aguaApaga(id);return;}
   if(act==="scan"&&ADD&&ADD.lote){openScan(ADD.R);return;}   // v1.30: no lote o leitor abre por cima e o produto vai para a lista
   if(act==="scan"){if(topLayer())back(()=>openScan(R||ADD&&ADD.R||curMeal()));else openScan(R||curMeal());return;}
+  if(act==="ent"&&DOC.log[id]&&dtEhEst(DOC.log[id])){const en=DOC.log[id];openEst(en.R,en.dia,en);return;}
+  if(act==="soProt"){openEst(R,dia,null);return;}
   if(act==="ent"){const en=DOC.log[id];if(en)openPorcao(foodById(en.ref)||{id:en.ref,nome:en.nome,fonte:"meu",por100:en.g>0?{kcal:en.kcal*100/en.g,p:en.p*100/en.g,c:en.c*100/en.g,l:en.l*100/en.g}:{}},{R:en.R,dia:en.dia,entry:en});return;}
   if(act==="pick"){const f=foodById(id);if(!f)return;if(ADD&&ADD.lote){loteAdd(itemPadrao(f));return;}openPorcao(f,ctxAdd());return;}
   if(act==="loteOn"){if(!ADD)return;const r=rascGet(ADD.dia,ADD.R);ADD.lote=r?r.itens.map(it=>({...it,k:uid()})):[];renderLote();return;}   // CX-14: com rascunho, continua dele
