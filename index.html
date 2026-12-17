@@ -172,6 +172,11 @@ main{max-width:var(--w);margin:0 auto;padding:12px 12px 120px}
 .agua .ah .sp{flex:1}.agua .bar{margin-top:8px}.agua .vols{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.agua .vols .b{flex:1;min-width:80px}
 .agua .livre{display:flex;gap:8px;margin-top:8px}.agua .livre input{flex:1;min-width:0;background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r-sm);padding:10px 12px;min-height:46px;font-size:var(--fs-4)}.agua .livre input:focus{border-color:var(--act);outline:none}
 .agua .ev{display:flex;align-items:center;gap:10px;min-height:44px;border-top:1px solid var(--line);font-size:var(--fs-3)}.agua .ev .mono{min-width:48px;color:var(--muted)}.agua .ev .sp{flex:1}
+.supl .ah{display:flex;align-items:center;gap:10px}.supl .ah .nm{font-weight:600}.supl .ah .v{white-space:nowrap;font-family:'IBM Plex Mono',monospace;font-size:var(--fs-3);color:var(--muted)}.supl .ah .v b{color:var(--txt);font-weight:500}.supl .ah .sp{flex:1}.supl .bar{margin-top:8px}.supl .btns{display:flex;margin-top:10px}.supl .btns .b{flex:1}
+.supl .sb{border-top:1px solid var(--line);padding:8px 0}.supl .sb:first-of-type{margin-top:8px}.supl .sbh{display:flex;align-items:baseline;gap:10px;font-size:var(--fs-3)}.supl .sbh .mono{min-width:48px;color:var(--muted)}.supl .sbh .sp{flex:1}
+.supl .sbh .c{font-family:'IBM Plex Mono',monospace;font-size:var(--fs-2);color:var(--muted);white-space:nowrap}.supl .sbh .c.ok{color:var(--green)}.supl .cs{margin:8px 0 0}
+.supl .its{display:flex;flex-direction:column;gap:4px;margin:6px 0 0 58px;font-size:var(--fs-2);color:var(--muted)}.supl .its .ok{color:var(--txt)}.supl .its svg{width:14px;height:14px;vertical-align:-2px;margin-right:4px;color:var(--green)}.supl .its i{font-style:normal;color:var(--faint)}
+.suplr{border-top:1px solid var(--line);margin-top:8px}.suplr .lnk{display:flex;width:100%;justify-content:space-between;gap:10px;min-height:44px;align-items:center;font-size:var(--fs-2);color:var(--muted);text-align:left}.suplr b{font-family:'IBM Plex Mono',monospace;font-weight:500;white-space:nowrap}.suplr b.ok{color:var(--green)}
 .done-day{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;min-height:56px}
 .done-day .ck{width:24px;height:24px;border-radius:7px;border:1.5px solid var(--faint);display:grid;place-items:center;flex:none}
 .done-day:disabled{opacity:.6}
@@ -312,7 +317,7 @@ svg.ch{display:block;width:100%;height:auto}
 <nav class="tabbar" aria-label="Telas"><div class="in" id="tabbar"></div></nav>
 <div id="layers"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="verFooter" hidden>Dieta · v2.45</div>
+<div id="verFooter" hidden>Dieta · v2.51</div>
 
 <!-- TACO (NEPA-UNICAMP, 4ª ed.) — gerado por scripts/taco.mjs, não editar à mão -->
 <script type="application/json" id="taco">[
@@ -1482,7 +1487,7 @@ async function dtCtlFetch(client,userId,cache){
   const ts=r1.data.ts==null?null:String(r1.data.ts);
   // v2.01 (CX-119): retrato de versão anterior (sem fmt 2, sem o waterTarget) é relido mesmo com o mesmo _syncTs
   if(cache&&cache.fmt===DT_CTL_FMT&&cache.settings&&cache.training&&ts!=null&&String(cache.ts)===ts)return {...cache,novo:false};
-  const r2=await client.from("control_data").select("settings:data->settings,bio:data->biometrics,glp1:data->glp1,tp:data->training->pattern,ta:data->training->anchor").eq("user_id",userId).maybeSingle();
+  const r2=await client.from("control_data").select("settings:data->settings,bio:data->biometrics,glp1:data->glp1,tp:data->training->pattern,ta:data->training->anchor,sup:data->suppSchedule,supv:data->suppVersions").eq("user_id",userId).maybeSingle();   // sup/supv: EV6.1, a agenda de suplementos (só leitura)
   if(r2.error)throw r2.error;if(!r2.data)return null;
   return {...dtCtlPick(r2.data),ts,novo:true};
 }
@@ -1491,13 +1496,64 @@ async function dtCtlAguaDia(client,userId,dia){
   const r=await client.from("control_data").select("daily:data->daily").eq("user_id",userId).maybeSingle();
   if(r.error)throw r.error;const d=dtObj(dtObj(r.data&&r.data.daily)[dia]);return Math.max(0,Math.round(+d.water||0));
 }
-const DT_CTL_FMT=2;   // formato do retrato do Control guardado em dieta_ctl (2 = com settings.waterTarget, v2.01)
+const DT_CTL_FMT=3;   // formato do retrato do Control guardado em dieta_ctl (2 = com settings.waterTarget, v2.01; 3 = com a agenda de suplementos, v2.50)
 function dtCtlPick(raw){
   const s=dtObj(raw&&raw.settings),arr=a=>Array.isArray(a)?a:[];
   return {fmt:DT_CTL_FMT,settings:{meals:s.meals,mealPlan:s.mealPlan,protein:s.protein,goals:s.goals,currentPhase:s.currentPhase,currentPhaseType:s.currentPhaseType,waterTarget:s.waterTarget},   // waterTarget: meta de água inicial (CX-27, v2.00)
     training:{pattern:arr(raw&&raw.tp).map(String),anchor:typeof (raw&&raw.ta)==="string"?raw.ta:null},   // v1.00: só o ciclo, para o tipo do dia
     bio:arr(raw&&raw.bio).filter(b=>b&&b.weight!=null&&b.date).map(b=>({date:String(b.date),weight:+b.weight})),
-    glp1:arr(raw&&raw.glp1).filter(g=>g&&g.date).map(g=>({date:String(g.date),drug:g.drug,doseMg:g.doseMg}))};
+    glp1:arr(raw&&raw.glp1).filter(g=>g&&g.date).map(g=>({date:String(g.date),drug:g.drug,doseMg:g.doseMg})),
+    sup:{sched:dtSuppNorm(raw&&raw.sup),vers:arr(raw&&raw.supv).filter(v=>v&&typeof v.date==="string"&&Array.isArray(v.schedule))   // EV6.1
+      .map(v=>({date:v.date,base:!!v.base,schedule:dtSuppNorm(v.schedule)}))}};
+}
+// ---------- EV6.1 (CX-28): agenda de suplementos do Control, só leitura ----------
+// O cronograma (suppSchedule) e as versões datadas (suppVersions, CX-17) são do Control; aqui só se lê, conta e mostra.
+// Nada de suplemento é gravado no Dieta. EAA, GLP-1 e ancilares não estão no cronograma (ficam nas aplicações do Control).
+// bloco = {id, time "HH:MM", name, note, meal "R1".."R8"|null (ancorado na refeição), items:[{id, name, optional}]}
+function dtSuppNorm(s){
+  return (Array.isArray(s)?s:[]).filter(b=>b&&typeof b==="object"&&Array.isArray(b.items)).map(b=>({id:String(b.id??""),
+    time:typeof b.time==="string"?b.time:"",name:String(b.name??""),note:typeof b.note==="string"?b.note:"",
+    meal:typeof b.meal==="string"&&/^R\d$/.test(b.meal)?b.meal:null,
+    items:b.items.filter(it=>it&&typeof it==="object"&&it.id!=null).map(it=>({id:String(it.id),name:String(it.name??""),optional:!!it.optional}))}));
+}
+// O cronograma que valia no dia k: a mesma regra do suppScheduleAt do Control (teste de contratos). versions = [{date,
+// base?, schedule}]: vale a última com date <= k (a base vale desde sempre); antes de qualquer versão, a mais antiga;
+// sem versões, o atual.
+function dtSuppAt(versions,current,k){
+  const vs=(Array.isArray(versions)?versions:[]).filter(v=>v&&Array.isArray(v.schedule)&&typeof v.date==="string")
+    .slice().sort((a,b)=>a.date.localeCompare(b.date)||(a.base?-1:b.base?1:0));
+  if(!vs.length)return Array.isArray(current)?current:[];
+  const ok=vs.filter(v=>v.base||v.date<=k);
+  return (ok.length?ok[ok.length-1]:vs[0]).schedule;
+}
+// marcas de um dia do Control (daily[dia].supps: {itemId: true}); qualquer outra coisa = nada marcado
+function dtSuppsMarc(s){const o={},m=dtObj(s);Object.keys(m).forEach(k=>{if(m[k])o[k]=true;});return o;}
+// O dia de suplementos como o Control conta. supps = marcas do dia (null = não lidas: as contagens ficam null).
+// Total do dia = itens obrigatórios do cronograma (takenCount/scheduleTotal do Control); por bloco, os obrigatórios
+// (blockState); bloco só de opcionais (ex.: ferro em dias alternados) fica "opcional" e não entra no total.
+// Rs = refeições do plano do dia no Dieta: bloco ancorado numa delas vai para a refeição (R); senão fica por horário.
+function dtSuppDia(sched,supps,Rs){
+  const S=supps&&typeof supps==="object"?supps:null,rs=Array.isArray(Rs)?Rs:[],req=new Set();
+  const blocos=(Array.isArray(sched)?sched:[]).map(b=>{
+    const its=b.items||[],obr=its.filter(it=>!it.optional);obr.forEach(it=>req.add(it.id));
+    const opc=!obr.length,alvo=opc?its:obr,feitos=S?alvo.filter(it=>S[it.id]).length:null;
+    return {id:b.id,nome:b.name,hora:b.time,nota:b.note||"",R:b.meal&&rs.includes(b.meal)?b.meal:null,opc,total:alvo.length,feitos,
+      completo:S?alvo.length>0&&feitos>=alvo.length:null,itens:its.map(it=>({nome:it.name,opc:!!it.optional,ok:S?!!S[it.id]:null}))};
+  }).sort((a,b)=>(a.hora||"99:99").localeCompare(b.hora||"99:99"));
+  return {blocos,total:req.size,feitos:S?[...req].filter(id=>S[id]).length:null};
+}
+// Marcas dos dias pedidos, lidas da control_data só pelo caminho de cada dia (data->daily->AAAA-MM-DD->supps); se o
+// caminho não for aceito, o diário inteiro uma vez (reserva). {dia: marcas}; null = o Control não tem linha.
+const DT_DIA_RE=/^\d{4}-\d{2}-\d{2}$/;
+async function dtCtlSuppsDias(client,userId,dias){
+  const ds=[...new Set((Array.isArray(dias)?dias:[]).filter(d=>DT_DIA_RE.test(d)))],out={};if(!ds.length)return out;
+  let r=await client.from("control_data").select(ds.map((d,i)=>"s"+i+":data->daily->"+d+"->supps").join(",")).eq("user_id",userId).maybeSingle();
+  if(r.error){
+    r=await client.from("control_data").select("daily:data->daily").eq("user_id",userId).maybeSingle();if(r.error)throw r.error;if(!r.data)return null;
+    const dl=dtObj(r.data.daily);ds.forEach(d=>out[d]=dtSuppsMarc(dtObj(dl[d]).supps));return out;
+  }
+  if(!r.data)return null;
+  ds.forEach((d,i)=>out[d]=dtSuppsMarc(r.data["s"+i]));return out;
 }
 // plano de refeições do Control (settings.mealPlan, até settings.meals). Sem Control: o padrão dele, 5 refeições.
 const DT_PLANO_PADRAO=[["R1","Café","07:00"],["R2","Almoço","11:30"],["R3","Lanche","15:30"],["R4","Jantar","19:00"],["R5","Ceia","22:00"]];
@@ -1795,7 +1851,7 @@ function dtPropostaLim(prop,atual,rule){
 // DIETA — registro de refeições. Grava só na tabela dieta_data; lê a control_data (select).
 // Chaves próprias: dieta_* (localStorage) e caches dieta-* (mesma origem do Control, Tracker e Painel).
 // ============================================================
-const APP_VERSION="2.45";
+const APP_VERSION="2.51";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 // CX-130/v2.12: mínimo por refeição com as casas que ele tem (até 3: o legado do Control pode ter mais de uma, 25,54);
@@ -2160,6 +2216,70 @@ async function aguaMigra(){
     if(ml>0)put("agua",{id:"ctl"+fim,dia:d,ml,hora:null,origem:"control"});put("agua",{id:"mig"+fim,mig:d});save();render();
   }catch(e){}finally{_aguaMigr=false;}
 }
+// ---------- suplementos (EV6.1, CX-28): a agenda do Control, só leitura; marcar continua no Control ----------
+// O cronograma vem do retrato do Control (CTL.sup, versão que valia no dia, dtSuppAt) e as marcas do dia são lidas da
+// control_data (CTL.supD, só os dias abertos aqui, presas ao _syncTs do retrato). Sem as marcas, a agenda aparece sem
+// contagem ("situação no Control não lida"), nunca como 0. Nada de suplemento é gravado no Dieta.
+let suplAberta=false,_supBusy=false;const _supTent={};   // _supTent["ts|dia"] = hora da última tentativa
+const SUP_DIAS_MAX=14,SUP_REPETE_MS=60000;   // CX-200: depois de uma falha, nova tentativa só após 60 s (ou na atualização)
+function supMarcas(d){const D=CTL&&CTL.supD;return D&&D.ts===CTL.ts&&D.dias&&D.dias[d]?D.dias[d]:null;}
+function supDe(d){
+  const S=CTL&&CTL.sup;if(!S)return null;const sch=dtSuppAt(S.vers,S.sched,d);if(!sch.length)return null;
+  return dtSuppDia(sch,supMarcas(d),plan(d).map(m=>m.R));
+}
+// lê as marcas do dia aberto (e do dia de agora) quando faltam para o retrato atual. CX-200: a tentativa que falhou
+// pode ser repetida depois de SUP_REPETE_MS (ao redesenhar) ou já na atualização (forca, refresh): sem repetição contínua.
+async function suppsLe(forca){
+  const c=sbClient();if(!c||!USER||!CTL||!CTL.sup||_supBusy)return;
+  const agora=Date.now(),ds=[...new Set([diaRef(),dia])].filter(d=>{const t=_supTent[CTL.ts+"|"+d];return !supMarcas(d)&&(forca===true||!t||agora-t>=SUP_REPETE_MS);});
+  if(!ds.length)return;
+  ds.forEach(d=>_supTent[CTL.ts+"|"+d]=agora);_supBusy=true;const ts=CTL.ts;
+  try{const r=await dtCtlSuppsDias(c,USER.id,ds);
+    if(r&&CTL&&CTL.ts===ts){
+      const D=CTL.supD&&CTL.supD.ts===ts?CTL.supD:{ts,dias:{}};
+      ds.forEach(d=>{if(r[d])D.dias[d]=r[d];});D.em=Date.now();
+      // CX-201: guarda até SUP_DIAS_MAX dias, sem descartar os que acabaram de ser lidos (o dia aberto, mesmo antigo);
+      // o dia descartado perde a marca de tentativa e é lido de novo quando for aberto
+      const fixos=new Set([...ds,dia,diaRef()]),sobra=Object.keys(D.dias).filter(d=>!fixos.has(d)).sort();
+      sobra.slice(0,Math.max(0,Object.keys(D.dias).length-SUP_DIAS_MAX)).forEach(d=>{delete D.dias[d];delete _supTent[ts+"|"+d];});
+      CTL.supD=D;lsSet("dieta_ctl",CTL);if(cur==="hoje"&&!LAYERS.length)render();
+    }
+  }catch(e){}finally{_supBusy=false;}
+}
+const supCont=(b)=>b.opc?(b.feitos==null?"opcional":b.completo?"opcional · tomado":"opcional · não marcado"):b.feitos==null?"":`${b.feitos} de ${b.total}`;
+const supRefNome=R=>{const m=plan(dia).find(x=>x.R===R);return m?m.nome:R;};
+function suplCard(){
+  const SD=supDe(dia);if(!SD)return "";
+  if(!supMarcas(dia))setTimeout(suppsLe,0);
+  const lido=SD.feitos!=null,soltos=SD.blocos.filter(b=>!b.R),w=lido&&SD.total?Math.min(100,SD.feitos/SD.total*100):0;
+  let h=`<section class="card supl" aria-label="Suplementos"><div class="ah"><span class="nm">Suplementos</span><span class="v">${lido?`<b>${SD.feitos}</b> de ${SD.total}`:"não lido"}</span><span class="sp"></span>
+    <button class="lnk" data-act="suplAbre" aria-expanded="${suplAberta}">${suplAberta?"Fechar":"Itens"}</button></div>
+    ${lido?`<div class="bar"><i style="width:${w.toFixed(1)}%;background:var(--s3)"></i></div>`:""}`;
+  const linhas=(suplAberta?SD.blocos:soltos);
+  h+=linhas.map(b=>`<div class="sb"><div class="sbh"><span class="mono">${esc(b.hora||"--:--")}</span><span class="n">${esc(b.nome)}${b.R?` <span class="muted">· ${esc(supRefNome(b.R))}</span>`:""}</span><span class="sp"></span><span class="c${b.completo?" ok":""}">${esc(supCont(b))}</span></div>
+    ${suplAberta?`<div class="its">${b.itens.map(it=>`<span class="${it.ok?"ok":""}">${it.ok?svg("ok"):""}${esc(it.nome)}${it.opc?" <i>· opcional</i>":""}</span>`).join("")}</div>${b.nota?`<div class="cs">${esc(b.nota)}</div>`:""}`:""}</div>`).join("");
+  if(!suplAberta&&SD.blocos.length>soltos.length)h+=`<div class="cs">Os outros horários aparecem na refeição em que são tomados.</div>`;
+  h+=`<div class="cs">${lido?"":"A situação deste dia no Control não foi lida (sem conexão ou ainda carregando). "}Só leitura: a marcação é feita no Control${CTL.supD&&CTL.supD.em&&lido?` · lido às ${new Date(CTL.supD.em).toTimeString().slice(0,5)}`:""}.</div>`;
+  h+=`<div class="btns"><button class="b" data-act="suplCtl">Marcar no Control</button></div>`;
+  return h+`</section>`;
+}
+// linha discreta na refeição em que o bloco é tomado (bloco ancorado nela no Control)
+function suplRef(R){
+  const SD=supDe(dia);if(!SD)return "";const bs=SD.blocos.filter(b=>b.R===R);if(!bs.length)return "";
+  return `<div class="suplr">${bs.map(b=>`<button type="button" class="lnk" data-act="suplCtl" aria-label="Suplementos ${esc(b.nome)}: marcar no Control"><span>Suplementos · ${esc(b.nome)}</span><b class="${b.completo?"ok":""}">${esc(supCont(b)||"situação não lida")}</b></button>`).join("")}</div>`;
+}
+// "Marcar no Control": abre o Diário do Control no dia aberto aqui. Antes de sair, confere se o Control abre (cópia
+// guardada neste aparelho ou a rede respondendo em até 4 s, como os atalhos do Control, CX-147); sem nenhuma, fica aqui.
+let _voltaCtl=false;
+async function suplCtl(){
+  const href=hubAtalho("control",{v:"diario",dia});if(!href)return;
+  const alvo=new URL(href,location.href),shell=new URL("index.html",alvo.origin+alvo.pathname.replace(/[^/]*$/,""));
+  let ok=false;try{ok=!!(window.caches&&await caches.match(shell.href));}catch(e){}
+  if(!ok){try{const ac=new AbortController(),t=setTimeout(()=>ac.abort(),4000);const r=await fetch(shell.href,{method:"HEAD",cache:"no-store",signal:ac.signal});clearTimeout(t);ok=!!(r&&r.ok);}catch(e){}}
+  if(!ok){toast("O Control não abre agora: não há uma cópia dele neste aparelho e a internet não respondeu. Tente de novo com conexão.");return;}
+  try{if(dia!==diaRef())history.replaceState(history.state,"",location.pathname+location.search+"#dia="+dia);}catch(e){}   // volta no mesmo dia
+  _voltaCtl=true;location.href=alvo.href;
+}
 // EV7.4 (Q26): na janela depois do plantão, o Hoje diz em que dia o registro entra e deixa trocar
 function refNota(){
   const A=agoraRef();if(!A.plantao)return "";
@@ -2182,6 +2302,7 @@ function vHoje(){
     <div class="sumfoot" style="border-top:0;padding-top:0"><span>${comp&&!dtKcalDesc(es)?`Dia <b style="font-family:inherit">fechado</b> · entra na meta adaptativa`:comp?`Dia <b style="font-family:inherit">fechado</b>`:temReg?"Dia aberto":"Nada registrado"}</span>${temReg&&!comp?`<button class="lnk" data-act="completo">Fechar o dia</button>`:comp?`<button class="lnk" data-act="completo">Reabrir</button>`:""}</div>
   </section>`;
   h+=aguaCard();   // CX-27 (v2.00)
+  h+=suplCard();   // EV6.1 (CX-28): agenda de suplementos do Control, só leitura
   const ontem=dtAddDays(dia,-1);
   // só a próxima refeição sem registro leva o botão azul; as outras ficam discretas
   const iA=hmDe(dia)?Math.max(0,P.findIndex(m=>m.R===curMeal())):0,prox=(P.slice(iA).find(m=>!dayEntries(dia,m.R).length)||{}).R;
@@ -2216,7 +2337,7 @@ function vHoje(){
       }
     }
     if(!me.length)h+=`<div class="macts"><button class="lnk dn" data-act="soProt" data-r="${R}">Só a proteína (estimativa)</button></div>`;   // EV4.2
-    h+=`</section>`;
+    h+=suplRef(R)+`</section>`;   // EV6.1
   });
   h+=`<button type="button" class="done-day" id="fechaDia" data-act="completo" aria-pressed="${comp}"${temReg?"":" disabled"}><span class="ck">${comp?svg("ok"):""}</span><span>Registrei tudo deste dia<small>${temReg?"Só os dias completos entram na meta adaptativa":"Registre ao menos um alimento para fechar o dia"}</small></span></button>`;
   {const av=dtAval(DOC.dias,dia);   // EV4.3 (CX-32): "Como foi o plano?", opcional e à parte do diário completo
@@ -3043,6 +3164,8 @@ document.addEventListener("click",async e=>{
   if(act==="add"){openAdd(R);return;}
   if(act==="aguaAdd"){aguaAdd(+a.dataset.ml);return;}
   if(act==="aguaAbre"){aguaAberta=!aguaAberta;render();return;}
+  if(act==="suplAbre"){suplAberta=!suplAberta;render();return;}   // EV6.1
+  if(act==="suplCtl"){suplCtl();return;}
   if(act==="aguaLivre"){const x=$("#aguaLivre");aguaAdd(x?x.value:"");return;}
   if(act==="aguaApaga"){aguaApaga(id);return;}
   if(act==="scan"&&ADD&&ADD.lote){openScan(ADD.R);return;}   // v1.30: no lote o leitor abre por cima e o produto vai para a lista
@@ -3172,7 +3295,8 @@ async function refresh(manual){
   const u=await sbUser();USER=u?{id:u.id,email:u.email||""}:null;
   if(!u){renderSub();if(manual)toast("Entre com o link de acesso primeiro");if(cur==="mais")render();return;}
   let ctlErr=false;
-  try{const r=await dtCtlFetch(c,u.id,CTL);if(r&&r.novo){CTL={ts:r.ts,fmt:r.fmt,settings:r.settings,training:r.training,bio:r.bio,glp1:r.glp1};lsSet("dieta_ctl",CTL);DOCV++;render();}}catch(e){ctlErr=true;}
+  try{const r=await dtCtlFetch(c,u.id,CTL);if(r&&r.novo){CTL={ts:r.ts,fmt:r.fmt,settings:r.settings,training:r.training,bio:r.bio,glp1:r.glp1,sup:r.sup,supD:{ts:r.ts,dias:{}}};lsSet("dieta_ctl",CTL);DOCV++;render();}}catch(e){ctlErr=true;}
+  if(!ctlErr)suppsLe(true);   // EV6.1: as marcas de suplementos do dia aberto, para o retrato atual (CX-200: tenta de novo o que falhou)
   await docSync();_lido=Date.now();renderSub();if(cur==="mais")render();
   aguaMigra();   // CX-27 (v2.00): se o corte foi feito sem rede, traz agora a água do Control daquele dia
   aguaMetaIni();   // CX-122 (v2.02): e grava a meta inicial com a data do corte, se ainda faltar
@@ -3205,7 +3329,8 @@ function loadSbLib(){
   if(!/^https?:$/.test(location.protocol)){_sbLib="indisponível";render();return;}
   const s=document.createElement("script");s.src=SB_LIB;s.integrity=SB_SRI;s.crossOrigin="anonymous";s.async=true;s.onload=sbInit;s.onerror=()=>{_sbLib="indisponível";render();};document.head.appendChild(s);
 }
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){refTick();/* CX-153: a escolha à mão fica (até a virada do calendário) */if(USER&&Date.now()-_lido>REFRESH_MS)refresh(false);}});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){refTick();/* CX-153: a escolha à mão fica (até a virada do calendário) */if(USER&&(_voltaCtl||Date.now()-_lido>REFRESH_MS)){_voltaCtl=false;refresh(false);}}});
+window.addEventListener("pageshow",e=>{if(e.persisted&&_voltaCtl&&USER){_voltaCtl=false;refresh(false);}});   // EV6.1: voltou do Control pelo voltar: relê as marcas
 window.addEventListener("online",()=>{if(USER)refresh(false);});
 
 // ---------------- boot ----------------
