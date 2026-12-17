@@ -317,7 +317,7 @@ svg.ch{display:block;width:100%;height:auto}
 <nav class="tabbar" aria-label="Telas"><div class="in" id="tabbar"></div></nav>
 <div id="layers"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="verFooter" hidden>Dieta · v2.51</div>
+<div id="verFooter" hidden>Dieta · v2.52</div>
 
 <!-- TACO (NEPA-UNICAMP, 4ª ed.) — gerado por scripts/taco.mjs, não editar à mão -->
 <script type="application/json" id="taco">[
@@ -1545,8 +1545,14 @@ function dtSuppDia(sched,supps,Rs){
 // Marcas dos dias pedidos, lidas da control_data só pelo caminho de cada dia (data->daily->AAAA-MM-DD->supps); se o
 // caminho não for aceito, o diário inteiro uma vez (reserva). {dia: marcas}; null = o Control não tem linha.
 const DT_DIA_RE=/^\d{4}-\d{2}-\d{2}$/;
+// CX-202 (v2.52): a data tem de existir no calendário (2026-02-30 e 2026-13-01 ficam fora; 2028-02-29 vale)
+function dtDiaReal(d){
+  if(typeof d!=="string"||!DT_DIA_RE.test(d))return false;
+  const [y,m,dd]=d.split("-").map(Number),t=new Date(Date.UTC(y,m-1,dd));
+  return t.getUTCFullYear()===y&&t.getUTCMonth()===m-1&&t.getUTCDate()===dd;
+}
 async function dtCtlSuppsDias(client,userId,dias){
-  const ds=[...new Set((Array.isArray(dias)?dias:[]).filter(d=>DT_DIA_RE.test(d)))],out={};if(!ds.length)return out;
+  const ds=[...new Set((Array.isArray(dias)?dias:[]).filter(dtDiaReal))],out={};if(!ds.length)return out;
   let r=await client.from("control_data").select(ds.map((d,i)=>"s"+i+":data->daily->"+d+"->supps").join(",")).eq("user_id",userId).maybeSingle();
   if(r.error){
     r=await client.from("control_data").select("daily:data->daily").eq("user_id",userId).maybeSingle();if(r.error)throw r.error;if(!r.data)return null;
@@ -1851,7 +1857,7 @@ function dtPropostaLim(prop,atual,rule){
 // DIETA — registro de refeições. Grava só na tabela dieta_data; lê a control_data (select).
 // Chaves próprias: dieta_* (localStorage) e caches dieta-* (mesma origem do Control, Tracker e Painel).
 // ============================================================
-const APP_VERSION="2.51";
+const APP_VERSION="2.52";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 // CX-130/v2.12: mínimo por refeição com as casas que ele tem (até 3: o legado do Control pode ter mais de uma, 25,54);
