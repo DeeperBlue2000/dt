@@ -317,7 +317,7 @@ svg.ch{display:block;width:100%;height:auto}
 <nav class="tabbar" aria-label="Telas"><div class="in" id="tabbar"></div></nav>
 <div id="layers"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="verFooter" hidden>Dieta · v2.52</div>
+<div id="verFooter" hidden>Dieta · v2.54</div>
 
 <!-- TACO (NEPA-UNICAMP, 4ª ed.) — gerado por scripts/taco.mjs, não editar à mão -->
 <script type="application/json" id="taco">[
@@ -1672,10 +1672,11 @@ function dtRitmo(plan,itensPorR,hhmm){
     out[k]=W?ms.reduce((a,m,i)=>a+(min(m.hora)<=t?w[i]:0),0)/W:0;});
   return out;
 }
-// pesagens do Control: uma por dia (a última), em ordem
+// pesagens do Control: uma por dia, em ordem. CX-203 (v2.53, decisão do Marcel): o peso do dia é a média das pesagens
+// daquele dia (antes era a última da lista, que mudava com a ordem dos registros)
 function dtPesos(bio){
-  const m=new Map();(bio||[]).forEach(b=>{if(b&&b.weight>0&&b.date)m.set(String(b.date).slice(0,10),+b.weight);});
-  return [...m.entries()].sort((a,b)=>a[0]<b[0]?-1:1).map(([dia,kg])=>({dia,kg}));
+  const m=new Map();(bio||[]).forEach(b=>{if(b&&b.weight>0&&b.date){const k=String(b.date).slice(0,10);(m.get(k)||m.set(k,[]).get(k)).push(+b.weight);}});
+  return [...m.entries()].sort((a,b)=>a[0]<b[0]?-1:1).map(([dia,l])=>({dia,kg:l.reduce((a,c)=>a+Math.round(c*1000),0)/l.length/1000}));   // CX-204: soma em gramas, igual em qualquer ordem
 }
 // meta de proteína do Control: g/kg × último peso; pulso = limiar de proteína por refeição
 function dtProtGoal(settings,bio){
@@ -1857,7 +1858,7 @@ function dtPropostaLim(prop,atual,rule){
 // DIETA — registro de refeições. Grava só na tabela dieta_data; lê a control_data (select).
 // Chaves próprias: dieta_* (localStorage) e caches dieta-* (mesma origem do Control, Tracker e Painel).
 // ============================================================
-const APP_VERSION="2.52";
+const APP_VERSION="2.54";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 // CX-130/v2.12: mínimo por refeição com as casas que ele tem (até 3: o legado do Control pode ter mais de uma, 25,54);
